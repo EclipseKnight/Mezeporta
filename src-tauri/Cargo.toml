@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "1.5.4-hv8"
+version = "1.5.4-hv9"
 description = "Mezeporta"
 authors = ["LilButter"]
 license = ""
@@ -32,6 +32,9 @@ tauri-plugin-store = { git = "https://github.com/tauri-apps/plugins-workspace", 
 meze-butter = { path = "./meze-butter" }
 encoding_rs = "0.8"
 minisign-verify = "0.2"
+# Hunsterverse (1.5.4-hv9): the webview's version in the log and report (hv_log.rs);
+# the same wry Tauri uses (patched to vendor/wry below).
+wry = { version = "0.24", default-features = false }
 
 
 [target.'cfg(windows)'.dependencies.windows]

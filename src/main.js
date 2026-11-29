@@ -26,6 +26,7 @@ import {
   storeMut,
 } from "./store.js";
 import { setDevAltClientStatsOverride } from "./altClientStats";
+import { ipcMissing, showIpcNotice } from "./hvIpcGuard.js";
 import { preloadSfx, setLinuxAudioRuntimeStatus } from "./sfx";
 import {
   CLASSIC_STYLE,
@@ -170,6 +171,14 @@ let resizePersistTimer = null;
 let resizeListenerAttached = false;
 let resizeCorrectionInFlight = false;
 let lastWindowSize = null;
+
+// Hunsterverse (1.5.4-hv9): no Tauri IPC bridge in this page: say so instead
+// of a window where every button fails (hvIpcGuard.js).
+if (typeof window !== "undefined" && ipcMissing(window, import.meta.env.PROD)) {
+  // eslint-disable-next-line no-console
+  console.error("window.__TAURI_IPC__ is missing: the launcher page has no IPC bridge");
+  showIpcNotice(document, /Windows/i.test(navigator?.userAgent ?? ""));
+}
 
 // --- create & mount the app exactly as before ---
 applyZenAntiqueFontFace();

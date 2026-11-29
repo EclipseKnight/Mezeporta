@@ -39,6 +39,7 @@ mod endpoint;
 mod hv_crash;
 mod hv_dpi;
 mod hv_events;
+mod hv_ipc_guard;
 mod hv_log;
 mod hv_patch;
 mod hv_patch_cache;
@@ -5863,6 +5864,76 @@ struct HvProblemReport {
     text: String,
 }
 
+/// Hunsterverse (1.5.4-hv9): watch the main window's page for Tauri's IPC
+/// bridge (hv_ipc_guard.rs). Without it: reload once, then save a problem
+/// report from here, say what happened in a native message (works without
+/// the page) and close the launcher when it is dismissed.
+fn hv_watch_ipc(window: &Window, state_sync: Arc<Mutex<TauriStateSync>>) {
+    let alive_handle = window.app_handle();
+    let reload_window = window.clone();
+    let window = window.clone();
+    hv_ipc_guard::watch(
+        move || alive_handle.get_window("main").is_some(),
+        move || {
+            if let Err(e) = reload_window.eval("window.location.reload()") {
+                warn!("could not reload the launcher page: {e}");
+            }
+        },
+        move || {
+            let (settings, root) = {
+                let state_sync = state_sync.blocking_lock();
+                (hv_report_settings(&state_sync), state_sync.effective_folder())
+            };
+            let (dir, path, _) = hv_make_problem_report(&settings, &root);
+            match &path {
+                Some(p) => info!("problem report saved: {}", p.display()),
+                None => warn!("no problem report could be saved"),
+            }
+            let shown = path.as_ref().map(|p| p.display().to_string());
+            let text = hv_ipc_guard::give_up_message(shown.as_deref());
+            let close_window = window.clone();
+            tauri::api::dialog::MessageDialogBuilder::new("Mezeporta: the launcher window is not working", text)
+                .kind(tauri::api::dialog::MessageDialogKind::Error)
+                .parent(&window)
+                .show(move |_| {
+                    if let Some(dir) = dir.as_deref() {
+                        if let Err(e) = hv_log::open_folder(dir, path.as_deref()) {
+                            warn!("{e}");
+                        }
+                    }
+                    info!("closing the launcher (no IPC bridge)");
+                    if let Err(e) = close_window.close() {
+                        warn!("could not close the launcher window ({e}); exiting");
+                        std::process::exit(1);
+                    }
+                });
+        },
+    );
+}
+
+/// Makes the problem report and saves it in the log folder: (log folder,
+/// saved file, text). Also used without the page (hv_ipc_guard).
+fn hv_make_problem_report(
+    settings: &[(String, String)],
+    root: &Path,
+) -> (Option<PathBuf>, Option<PathBuf>, String) {
+    let now = SystemTime::now();
+    let dir = hv_log::log_dir();
+    let blocks = hv_report_blocks(dir.as_deref(), root);
+    let text = hv_log::build_report(dir.as_deref(), now, &hv_log::system_info(true), settings, &blocks);
+    let path = match dir.as_deref() {
+        Some(dir) => match hv_log::save_report(dir, now, &text) {
+            Ok(path) => Some(path),
+            Err(e) => {
+                warn!("could not save the problem report in {}: {e}", dir.display());
+                None
+            }
+        },
+        None => None,
+    };
+    (dir, path, text)
+}
+
 /// Settings, Advanced, Problem report: makes the report, saves it in the log
 /// folder and, with `open_folder`, shows that folder.
 #[tauri::command]
@@ -5875,24 +5946,8 @@ async fn hv_problem_report(
         (hv_report_settings(&state_sync), state_sync.effective_folder())
     };
     info!("making a problem report");
-    let report = tauri::async_runtime::spawn_blocking(move || {
-        let now = SystemTime::now();
-        let dir = hv_log::log_dir();
-        let blocks = hv_report_blocks(dir.as_deref(), &root);
-        let text = hv_log::build_report(dir.as_deref(), now, &hv_log::system_info(true), &settings, &blocks);
-        let path = match dir.as_deref() {
-            Some(dir) => match hv_log::save_report(dir, now, &text) {
-                Ok(path) => Some(path),
-                Err(e) => {
-                    warn!("could not save the problem report in {}: {e}", dir.display());
-                    None
-                }
-            },
-            None => None,
-        };
-        (dir, path, text)
-    })
-    .await
+    let report = tauri::async_runtime::spawn_blocking(move || hv_make_problem_report(&settings, &root))
+        .await
     .map_err(|e| format!("could not make the report: {e}"))?;
     let (dir, path, text) = report;
     if let (true, Some(dir)) = (open_folder, dir.as_deref()) {
@@ -6158,7 +6213,13 @@ fn main() {
             // initialize the plugin; the Store is opened in `setup`
             let store_plugin = tauri_plugin_store::Builder::default().build();
 
-            let builder = tauri::Builder::default().plugin(store_plugin);
+            let builder = tauri::Builder::default()
+                .plugin(store_plugin)
+                // Hunsterverse (1.5.4-hv9): the page's IPC bridge started
+                // (hv_ipc_guard.rs).
+                .on_page_load(|window, payload| {
+                    hv_ipc_guard::page_loaded(window.label(), payload.url())
+                });
             let mut app = match builder
                 .manage(TauriState {
                     client: reqwest::ClientBuilder::new()
@@ -6269,6 +6330,7 @@ fn main() {
                         .map_err(runtime_error)?;
                     install_ps4_aspect_lock(&window);
                     handle_style(&mut window, style, &ui_prefs);
+                    hv_watch_ipc(&window, state.state_sync.clone());
                     let delayed_show_window = window.clone();
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(1200));

@@ -682,6 +682,13 @@ pub fn system_info(wine_version: bool) -> Vec<(String, String)> {
     if let Some(dir) = log_dir() {
         add("Log folder", dir.display().to_string());
     }
+    // Hunsterverse (1.5.4-hv9): the webview runtime (Windows: WebView2,
+    // Linux: WebKitGTK); an old or broken one can leave the page without
+    // Tauri's IPC bridge (hv_ipc_guard.rs).
+    add(
+        if cfg!(windows) { "WebView2 runtime" } else { "WebKitGTK" },
+        wry::webview::webview_version().unwrap_or_else(|e| format!("not found ({e})")),
+    );
     #[cfg(not(windows))]
     {
         let flatpak = Path::new("/.flatpak-info").exists();

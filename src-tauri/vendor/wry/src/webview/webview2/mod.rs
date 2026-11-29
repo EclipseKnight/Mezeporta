@@ -803,15 +803,47 @@ window.addEventListener('mousemove', (e) => window.chrome.webview.postMessage('_
     webview: &ICoreWebView2,
     js: String,
   ) -> webview2_com::Result<()> {
-    let handler_webview = webview.clone();
-    AddScriptToExecuteOnDocumentCreatedCompletedHandler::wait_for_async_operation(
-      Box::new(move |handler| unsafe {
-        handler_webview
-          .AddScriptToExecuteOnDocumentCreated(PCWSTR::from_raw(encode_wide(js).as_ptr()), &handler)
-          .map_err(webview2_com::Error::WindowsError)
-      }),
-      Box::new(|_, _| Ok(())),
-    )
+    // Hunsterverse (Mezeporta 1.5.4-hv9): upstream ignored the completion's
+    // error code (`Box::new(|_, _| Ok(()))`), so a script WebView2 did not
+    // register was dropped without a word and the page loaded without it
+    // (Tauri's: `window.__TAURI_IPC__ is not a function`). Now the error is
+    // logged and the script tried once more; creating the webview still goes
+    // on (the launcher's hv_ipc_guard then tells the player).
+    let mut attempt = 1;
+    loop {
+      let handler_webview = webview.clone();
+      let script = js.clone();
+      let result = AddScriptToExecuteOnDocumentCreatedCompletedHandler::wait_for_async_operation(
+        Box::new(move |handler| unsafe {
+          handler_webview
+            .AddScriptToExecuteOnDocumentCreated(
+              PCWSTR::from_raw(encode_wide(script).as_ptr()),
+              &handler,
+            )
+            .map_err(webview2_com::Error::WindowsError)
+        }),
+        Box::new(|error_code, _| error_code),
+      );
+      match result {
+        Ok(()) => return Ok(()),
+        Err(e) if attempt < 2 => {
+          log::warn!(
+            "WebView2 did not add an initialization script ({} bytes): {:?}; trying again",
+            js.len(),
+            e
+          );
+          attempt += 1;
+        }
+        Err(e) => {
+          log::error!(
+            "WebView2 did not add an initialization script ({} bytes) on the second try either: {:?}",
+            js.len(),
+            e
+          );
+          return Ok(());
+        }
+      }
+    }
   }
 
   fn execute_script(webview: &ICoreWebView2, js: String) -> windows::core::Result<()> {

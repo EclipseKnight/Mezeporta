@@ -16,6 +16,7 @@ this folder (including the Linux zip's `run-mezeporta.sh`, since hv6),
 | 1.5.4-hv6 (2026-11-24) | Includes hv5. Log files on disk (`Mezeporta/logs`, the current run and the 4 before), what the game start, login, patch and self-update do, the game's own output and exit code on Linux / Steam Deck, and a "Problem report" (Settings, Advanced: Save report, Copy report) for Discord; our own `run-mezeporta.sh` that logs too. `tauri-plugin-log` replaced by `hv_log.rs` ("Logs and problem reports", below). A game that closes within 60 s, crashes or does not start ("instant crash on launch"): its exit code in words (Windows NTSTATUS, Linux signals and Wine's codes; Windows too now, through a small watcher process), Wine's error lines, a message at the next launcher start offering "Save report", an optional debug launch on Linux (`WINEDEBUG=+seh,+loaddll`), and in the report the game files' sha256, hvmods' crash files and Windows Error Reporting entries (`hv_crash.rs`, below) |
 | 1.5.4-hv7 (built 2026-11-24, not published) | Steam Deck: the game ended right after Start with exit code 5. `proton run` starts the game through Proton's `steam.exe`, which does not pass the launcher's stdin (the start data) on, so `meze-deps.exe` read nothing. Proton now runs `getcompatpath` (prefix set-up) then `runinprefix meze-deps.exe --stdin-b64`; plain Wine unchanged. A debug launch on Proton also gets Proton's own log where the Proton command passes the variables on (the installer's `proton-host.sh` does not yet). "The game's start data (hv7)" under "Proton on the Steam Deck", below |
 | 1.5.4-hv8 (built 2026-11-24, Windows and Linux) | Includes hv7. The restart after "Update and restart" on Windows: "could not restart the launcher: The request is not supported. (os error 50)" and launchers that just closed. Up to hv7 the restart's spawn passed on the stale standard handles `FreeConsole` leaves behind; now those are cleared at start, the restart tries CreateProcess (no handles, no console), then ShellExecuteEx, then `explorer.exe`, watching each for an early end; the single-instance lock is released first; if nothing starts, a notice (not an error) says the update is installed and to open the launcher again. A new launcher whose predecessor (up to hv7) is still running after 20 s starts anyway instead of exiting as a "duplicate". The log says "started after an update from <version>" (Windows and Linux) and each restart attempt. "Restart after an update (hv8)", below |
+| 1.5.4-hv9 (built 2026-11-29, Windows and Linux, not published) | Includes hv8. A launcher window where every action said `TypeError: window.__TAURI_IPC__ is not a function` (no login, could not be closed; player report 2026-11-29). Now the page covers itself with a notice at once; the launcher reloads it once after 10 s, and after 25 s saves a problem report from Rust (no IPC needed), says what to do in a system message and closes on OK. Our wry copy logs (and retries once) when WebView2 refuses an initialization script, which upstream wry ignored; the log and the report show the WebView2 / WebKitGTK version. "Launcher page without IPC (hv9)", below |
 
 ## Client patch choice (hv2)
 
@@ -658,6 +659,117 @@ the game's `hvdiag.txt` / `hvcrash-*.txt` and `*.log` files, but explains a
 to Hunsterverse") needs an API change first: a launcher report kind (its own
 explainer or none, area `launcher`). Not done in hv6.
 
+## Launcher page without IPC (hv9, `hv_ipc_guard.rs`)
+
+Report (2026-11-29 22:09 UTC, Discord #help "launcher isnt showing any
+option to enter", a new player; screenshots in
+`/root/work/bug-reports/launcher/`): hv8 opened, the news panel showed in red
+`TypeError: window.__TAURI_IPC__ is not a function` and `initStore failed:
+...` (6 times), every click added the error, the window could not be closed,
+and Settings, Advanced, Problem report said "Could not make the report:
+TypeError: window.__TAURI_IPC__ is not a function". Settings were the
+defaults (High-DPI fix on, Z / ZZ, no folder chosen). The screenshot's name
+(`Screenshot 2026-11-29 170709.png`, Discord turns spaces into `_`) is the
+Windows Snipping Tool's, 17:07 = UTC-5, so Windows; install method unknown.
+
+### What the error means
+
+`window.__TAURI_IPC__` is the one function every call from the page to the
+launcher goes through (`@tauri-apps/api` 1.6 calls it directly). Tauri
+1.6.8 defines it in its initialization script (`scripts/init.js`:
+`__TAURI_PATTERN__`, then `ipc.js` defines `__TAURI_IPC__`, ..., and last
+`__TAURI_INVOKE__('__initialized')`), which `manager.rs`
+`prepare_pending_window` gives wry for every window, unconditionally. wry
+0.24.11 (our `vendor/wry`; its Windows part was unchanged from crates.io)
+registers it before loading the page: Windows with WebView2's
+`AddScriptToExecuteOnDocumentCreated` (`webview2/mod.rs`), Linux as a
+WebKitGTK user script at document start. Both run it before any script of
+the page. So the error on every action means the webview never ran that
+script in this page (or it failed before `__TAURI_IPC__`), while the page
+itself (Vite build, served by Tauri's protocol) loaded and ran.
+
+Why it still looked like a working window: the window is made hidden and
+the page shows it with `appWindow.show()` (IPC), but `main.rs` also shows it
+from Rust after 1.2 s; the custom title bar's close button needs IPC.
+
+What lets it happen silently: upstream wry 0.24 passes
+`Box::new(|_, _| Ok(()))` as the completion handler of
+`AddScriptToExecuteOnDocumentCreated`, i.e. ignores the error code WebView2
+reports for the script; webview creation and navigation go on. So any
+refusal by WebView2 gives exactly this page (confirmed from the source;
+there is no Windows with WebView2 here to reproduce the player's case).
+
+### Candidates checked
+
+| Candidate | Verdict |
+|---|---|
+| hv3 DPI layer (`DPIUNAWARE` on `Mezeporta.exe`) | Ruled out for this report: `hv_dpi::apply_before_game` writes it only when the game starts, and this player never got past the login page. In general it only changes DPI scaling; it does not touch script injection |
+| hv8 restart path | Ruled out: it runs only after "Update and restart" or a return from the game; a new install from the installer (0.1.6, pins hv8) does neither. Even then the new process makes its own window, with the same scripts |
+| Our frontend calling invoke too early | Ruled out: the script runs at document creation, before our modules; and the error kept coming on every click minutes later, so the function never appeared |
+| Dev URL or a non-Tauri origin | Ruled out: `build.devPath` is only used by `tauri dev`; release builds use the `custom-protocol` feature (`distDir`), the window URL is the app's own `index.html`, and our page never navigates itself elsewhere (no `location` changes, no iframes; links open in the browser). Scripts are injected for any origin anyway |
+| Old or broken WebView2 runtime, antivirus, policies | Most likely, not provable from here: the only way to get this page is WebView2 not running the registered script, and wry hides WebView2's error. Same class as Tauri issues #8214 / #8961 (an old WebKit that could not run the script: the page works, `__TAURI_IPC__` missing). Nothing on upstream LilButter/Mezeporta |
+
+Confidence: high for the mechanism (missing initialization script, failure
+swallowed by wry, window shown by the Rust timer), low for what on the
+player's PC made WebView2 refuse it. hv9 logs WebView2's error code and
+version, so the next report will say.
+
+### What hv9 does
+
+- `vendor/wry/src/webview/webview2/mod.rs`: the completion's error code is
+  checked; a refused script is logged (`WebView2 did not add an
+  initialization script (N bytes): ...`) and tried once more; webview
+  creation still goes on (failing it would just close the launcher).
+- `hv_ipc_guard.rs` + `main.rs` `hv_watch_ipc`: Tauri's `on_page_load` fires
+  when the page's script sends `__initialized` (log: `launcher page ready`).
+  Without it 10 s after the main window was made, the page is reloaded once
+  (log warning); after 25 s the launcher saves a problem report from Rust
+  (`hv_make_problem_report`, the same report as Settings, Advanced), shows a
+  native message (works without the page) with the report's path and what
+  to try, opens the log folder on OK and closes. A new window (back from the
+  game) starts a new watch; a closed window stops it.
+- `src/hvIpcGuard.js` (from `main.js`): in the release build, a page without
+  `__TAURI_IPC__` covers itself at once with a notice: what is wrong, that
+  the launcher retries and then reports, how to close it now.
+- `hv_log::system_info`: `WebView2 runtime` (Windows) / `WebKitGTK` (Linux)
+  version in the log's start lines and in the report.
+
+### Player workaround (works with hv8)
+
+Windows:
+
+1. Close the launcher: Alt+F4 on its window, or Task Manager
+   (Ctrl+Shift+Esc), Processes, Mezeporta, End task.
+2. Restart the PC (finishes a pending WebView2 / Edge update), then open the
+   launcher again.
+3. Still broken: Settings, Apps, Installed apps, "Microsoft Edge WebView2
+   Runtime", Modify, Repair (or install the Evergreen runtime again from
+   Microsoft's WebView2 page).
+4. Delete the folder `Mezeporta\WebView` beside `Mezeporta.exe` (the
+   launcher's browser data; it is made again, settings and logins stay in
+   `Mezeporta\config.json`).
+5. Antivirus: allow `Mezeporta.exe` (and its folder), try again.
+6. The DPI layer is not the cause here, but to undo it by hand: right-click
+   `Mezeporta.exe`, Properties, Compatibility, Change high DPI settings,
+   untick "Override high DPI scaling behaviour"; or delete the value named
+   with the exe's full path under
+   `HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers`.
+   Then also turn off "Fix text scaling on high-DPI screens", or the next
+   game start writes it again.
+7. Send `Mezeporta\logs\mezeporta.log` (and `.1.log`) from beside
+   `Mezeporta.exe` (`%LOCALAPPDATA%\Mezeporta\logs` for a launcher under
+   Program Files): the problem report button cannot work without IPC in hv8.
+
+Linux: close the window (or `pkill -f mezeporta-bin`), update the system
+(WebKitGTK), delete `Mezeporta/WebView` in the game folder, open it again;
+the logs are in `Mezeporta/logs/` there.
+
+Checked on mhfz-dev (Linux) with a throwaway build whose wry dropped the
+initialization scripts: the notice at once, the reload at 10 s, at 25 s the
+report saved and the message (screenshot), OK closed the launcher (exit 0);
+the same build without the drop logged `launcher page ready` after about
+1 s and did nothing else. Not tried on Windows (no WebView2 here).
+
 ## Making a release
 
 1. Bump the version in `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`
@@ -766,6 +878,13 @@ launcher updates; launchers already updated stay on it until a newer release.
   the note and "has ended" / "had already ended" / "still running after 20
   s; starting anyway" (a Windows process of 9 s, a missing PID, one of 40 s).
   The Windows restart itself needs WebView2, which Wine lacks: not run here.
+- hv9, in the same `hv` tests (`hv_ipc_guard`): the guard's timeline
+  (wait, reload at 10 s, give up at 25 s, stop once the page is ready or the
+  window is replaced or closed), a page that loads makes no reload, the
+  message. `node --test`: `src/hvIpcGuard.js` (missing only in the release
+  build without `__TAURI_IPC__`, the notice added once, how to close on each
+  system). By hand: "Checked on mhfz-dev" under "Launcher page without IPC
+  (hv9)".
 - `bash hunsterverse/tests/run-mezeporta.test.sh`: `run-mezeporta.sh` with a
   stand-in launcher: not a terminal (output and errors in the log, exit code
   kept), rotation, a terminal (`script`), no writable log folder.
