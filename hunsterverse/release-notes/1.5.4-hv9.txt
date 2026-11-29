@@ -1,3 +1,4 @@
 A launcher window where every button said "window.__TAURI_IPC__ is not a function" (and that could not even be closed) now says what is wrong instead: it tries once more, then saves a problem report, tells you where it is and what to do, and closes.
 The log and the problem report now show the WebView2 (Windows) or WebKitGTK (Linux) version, and why the window lost its connection, if Windows says.
-Everything from hv8 is unchanged.
+The command-line sign-in (the Android/Winlator start file, Play-Hunsterverse.bat) works again: it failed for everyone with "Sign server auth error: truncated filters" because it misread the server's login notice.
+Everything else from hv8 is unchanged.
