@@ -416,9 +416,16 @@ fn parse_sign_response(data: &[u8], game_version: MhfVersion) -> Result<CliAuthR
     if has_notice {
         let _pad1: u8 = read_u8(&mut cursor)?;
         let _pad2: u8 = read_u8(&mut cursor)?;
+        // Erupe writes the notice as a uint16 pascal string (ps.Uint16): the
+        // length counts the terminating zero byte, which follows the text.
+        // Read all of it, or every field after it is one byte early (the
+        // filter length then reads as ~20 KB: "truncated filters").
         let notice_len = read_u16_be(&mut cursor)?;
         if notice_len > 0 {
-            let notice_bytes = read_bytes(&mut cursor, (notice_len as usize).saturating_sub(1))?;
+            let mut notice_bytes = read_bytes(&mut cursor, notice_len as usize)?;
+            if notice_bytes.last() == Some(&0) {
+                notice_bytes.pop();
+            }
             notices.push(decode_sjis(&notice_bytes));
         }
     }
@@ -561,4 +568,120 @@ pub fn sign_create_character(
     game_version: MhfVersion,
 ) -> Result<CliAuthResponse, String> {
     sign_auth_inner(host, port, username, password, game_version, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A sign reply laid out as Erupe's makeSignResponse
+    /// (server/signserver/dsgn_resp.go) writes it for a ZZ PC client: one
+    /// character, no friends or guildmates, the login notice when given, a
+    /// filter blob of `filter_len` bytes, CapLink bytes, then the 38-byte
+    /// tail (return expiry, a zero, MezFes).
+    fn erupe_sign_reply(notice: Option<&str>, rights: u32, is_new: bool, filter_len: usize) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.push(1); // SIGN_SUCCESS
+        b.push(2); // patch server count
+        b.push(1); // entrance server count
+        b.push(1); // characters
+        b.extend(7u32.to_be_bytes()); // token id
+        b.extend(b"0123456789abcdef"); // token
+        b.extend(1_764_455_000u32.to_be_bytes()); // current time
+        for s in ["", "", "129.213.54.221:53310"] {
+            // ps.Uint8(..., false): length counts the zero byte
+            b.push((s.len() + 1) as u8);
+            b.extend(s.as_bytes());
+            b.push(0);
+        }
+        // character record (G7 and newer)
+        b.extend(18229u32.to_be_bytes());
+        b.extend(0u16.to_be_bytes()); // HR
+        b.extend(0u16.to_be_bytes()); // weapon
+        b.extend(1_764_444_425u32.to_be_bytes()); // last login
+        b.push(0); // female
+        b.push(is_new as u8);
+        b.push(0); // old GR
+        b.push(1); // use uint16 GR
+        let mut name = [0u8; 16];
+        if !is_new {
+            name[..6].copy_from_slice(b"Hunter");
+        }
+        b.extend(name);
+        b.extend([0u8; 32]); // unk desc
+        b.extend(0u16.to_be_bytes()); // GR
+        b.extend([0u8, 0u8]);
+        b.push(0); // friends
+        b.push(0); // guildmates
+        match notice {
+            None => b.push(0),
+            Some(text) => {
+                b.extend([1u8, 0, 0]);
+                // ps.Uint16(..., true): length counts the zero byte
+                b.extend(((text.len() + 1) as u16).to_be_bytes());
+                b.extend(text.as_bytes());
+                b.push(0);
+            }
+        }
+        b.extend(18229u32.to_be_bytes()); // last character id
+        b.extend(rights.to_be_bytes());
+        b.extend((filter_len as u16).to_be_bytes());
+        b.extend(std::iter::repeat(0xAB).take(filter_len));
+        // CapLink values 51728/20000 with a key, the empty CA list,
+        // 51729/1/20000 with a host: content the launcher skips.
+        b.extend(51728u16.to_be_bytes());
+        b.extend(20000u16.to_be_bytes());
+        b.extend(1u16.to_be_bytes());
+        b.push(0);
+        b.push(0);
+        b.extend(51729u16.to_be_bytes());
+        b.extend(1u16.to_be_bytes());
+        b.extend(20000u16.to_be_bytes());
+        b.extend(16u16.to_be_bytes());
+        b.extend(b"localhost:80011\0");
+        // tail: 38 bytes
+        b.extend(1_767_000_000u32.to_be_bytes()); // return expiry
+        b.extend(0u32.to_be_bytes());
+        b.extend(1_764_547_200u32.to_be_bytes()); // MezFes id
+        b.extend(1_764_547_201u32.to_be_bytes()); // start
+        b.extend(1_765_152_000u32.to_be_bytes()); // end
+        b.push(2);
+        b.extend(5u32.to_be_bytes()); // solo tickets
+        b.extend(6u32.to_be_bytes()); // group tickets
+        b.push(8);
+        b.extend([10u8, 3, 6, 9, 4, 8, 5, 7]);
+        b
+    }
+
+    /// The live login notice is on, so every reply has one. Before the fix
+    /// the parser left the notice's zero byte unread and failed with
+    /// "truncated filters" for an ordinary account (rights 0x1C00124E).
+    #[test]
+    fn hv_sign_reply_with_login_notice_parses() {
+        let notice = "<BODY><CENTER><SIZE_3><C_4>Welcome to Hunsterverse MHF-Z!";
+        let reply = erupe_sign_reply(Some(notice), 0x1C00_124E, true, 3000);
+        let resp = parse_sign_response(&reply, MhfVersion::ZZ).expect("reply parses");
+        assert_eq!(resp.notices, vec![notice.to_string()]);
+        assert_eq!(resp.user.rights, 0x1C00_124E);
+        assert_eq!(resp.user.token_id, 7);
+        assert_eq!(resp.characters.len(), 1);
+        assert_eq!(resp.characters[0].id, 18229);
+        assert!(resp.characters[0].is_new);
+        assert_eq!(resp.expiry_ts, 1_767_000_000);
+        let mez = resp.mez_fez.expect("MezFes");
+        assert_eq!((mez.solo_tickets, mez.group_tickets), (5, 6));
+        assert_eq!(mez.stalls, vec![10, 3, 6, 9, 4, 8, 5, 7]);
+    }
+
+    /// A hidden login notice (one zero byte) still parses, and a created
+    /// character keeps its name.
+    #[test]
+    fn hv_sign_reply_without_notice_parses() {
+        let reply = erupe_sign_reply(None, 0x1C00_124E, false, 3000);
+        let resp = parse_sign_response(&reply, MhfVersion::ZZ).expect("reply parses");
+        assert!(resp.notices.is_empty());
+        assert_eq!(resp.user.rights, 0x1C00_124E);
+        assert_eq!(resp.characters[0].name, "Hunter");
+        assert!(!resp.characters[0].is_new);
+    }
 }
