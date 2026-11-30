@@ -15,7 +15,7 @@
 #           since NEW_BIN only accepts that key.
 # Env: NEXT_VERSION  NEXT_BIN's version (default 1.5.4-hv7);
 #      NEW_VERSION   NEW_BIN's version: if set, the header must show it;
-#      SCENARIOS     default "patch events proton cancel report update" (e.g. "update" for an old NEW_BIN);
+#      SCENARIOS     default "patch events proton cancel report ping update" (e.g. "update" for an old NEW_BIN);
 #      SHOTS         folder for screenshots of the character page;
 #      STYLE         launcher look: 1 classic (default), 3 PS4.
 #
@@ -63,6 +63,10 @@
 #           passes the environment on) PROTON_LOG=1, PROTON_LOG_DIR = the log
 #           folder, SteamGameId=hunsterverse, and game.log says "debug launch";
 #           at most 5 launcher log files; the password in none.
+#   ping:   (hv10) Settings, Advanced, Check connection before logging in:
+#           "Good" with a listener on the game port, "Cannot reach the game
+#           server" (refused) without; the report and mezeporta.log carry it
+#           (screenshots with SHOTS).
 #   update: a tampered download is refused with the file unchanged; the
 #           signed one replaces the binary and the launcher restarts into it
 #           in place (same PID); with NEW_VERSION hv8 or later, the new
@@ -75,7 +79,7 @@ NEW_BIN="$(realpath "$1")"
 NEXT_BIN="$(realpath "$2")"
 KEY="${TAURI_PRIVATE_KEY_PATH:-$HOME/.secrets/mezeporta-updater.key}"
 KEY_PASSWORD_FILE="${HV_KEY_PASSWORD_FILE:-$HOME/.secrets/mezeporta-updater.key.password}"
-NEXT_VERSION="${NEXT_VERSION:-1.5.4-hv7}" SCENARIOS="${SCENARIOS:-patch events proton cancel report update}"
+NEXT_VERSION="${NEXT_VERSION:-1.5.4-hv7}" SCENARIOS="${SCENARIOS:-patch events proton cancel report ping update}"
 export NEXT_VERSION
 [[ -z "${SHOTS:-}" ]] || { mkdir -p "$SHOTS"; export SHOTS="$(realpath "$SHOTS")"; }
 GP=${GP:-18480} AP=${AP:-18481} RP=${RP:-18482} DISPLAY_NUM=${DISPLAY_NUM:-97}
@@ -221,6 +225,11 @@ fi
 if [[ " $SCENARIOS " == *" report "* ]]; then
 echo "== log files and problem report"
 python3 -I "$HERE/e2e/drive.py" report "$GAME" "$STATE" || { tail -n 40 "$WORK/driver.out" >&2; exit 1; }
+fi
+
+if [[ " $SCENARIOS " == *" ping "* ]]; then
+echo "== check connection"
+python3 -I "$HERE/e2e/drive.py" ping "$GAME" "$STATE" || { tail -n 40 "$WORK/driver.out" >&2; exit 1; }
 fi
 
 if [[ " $SCENARIOS " == *" update "* ]]; then

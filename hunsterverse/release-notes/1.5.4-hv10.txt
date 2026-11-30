@@ -1,0 +1,3 @@
+New: Check connection (Settings, Advanced) shows your ping to the game server: 5 tries to its login and game ports, with the median, the lowest and the highest time, and a short verdict (good under 80 ms, OK under 150 ms, high above).
+It also tells you when the server cannot be reached (down, restarting, or blocked on your side), and the last result goes into the problem report.
+Everything else from hv9 is unchanged.

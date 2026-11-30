@@ -42,6 +42,13 @@ SCENARIO:
            xdg-open); the debug button shows on; the next start passes
            WINEDEBUG to Proton; at most 5 launcher log files; the login's
            password is in no file of the folder
+  ping     (hv10) Settings, Advanced, Check connection before logging in:
+           with a listener on the game port (53310) the verdict is "Good" with
+           the launcher server, the game entrance and the account API lines
+           (5/5 each); with nothing on that port it says the game server
+           cannot be reached (refused) and gives up after 2 tries; Save
+           report then carries the "Connection check" lines; mezeporta.log
+           has the check. Screenshots with SHOTS
   update   the update bar: a tampered download is refused, then the signed one
            is installed and the launcher restarts into it
 Prints "ok ..." per check; exits 1 at the first failure.
@@ -638,6 +645,80 @@ def scenario_proton(game, state):
         set_wine_mode(game, before)
 
 
+def check_connection(s, expect_headline, what):
+    """Click Check connection and wait for a result whose headline starts with
+    expect_headline (a different earlier result stays shown meanwhile);
+    returns [headline, line, ...]."""
+    s.wait(CLICK_TEXT, "the Check connection button", 20,
+           "[data-controller-node='settings-hv-check-connection']", "Check connection")
+    got = s.wait("""const e = document.querySelector('.hv-ping-result .hv-ping-headline');
+                    return e && e.textContent.trim().startsWith(arguments[0])
+                      && !document.querySelector("[data-controller-node='settings-hv-check-connection']").disabled
+                      ? [e.textContent.trim(), ...[...document.querySelectorAll('.hv-ping-result .hv-ping-line')]
+                          .map((x) => x.textContent.trim())] : null;""",
+                 "the connection check's result (%s)" % what, 30, expect_headline)
+    return got
+
+
+def scenario_ping(game, state):
+    import socket
+    logs = os.path.join(game, "Mezeporta", "logs")
+    listener = socket.socket()
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        listener.bind(("127.0.0.1", 53310))
+    except OSError as e:
+        fail("could not listen on 127.0.0.1:53310 for the game port: %s" % e)
+    listener.listen(16)
+    s = Session(os.path.join(game, "mezeporta-bin"))
+    try:
+        s.wait("return !!document.querySelector('#username_input')", "the login form", 90)
+        s.wait(CLICK_TEXT.replace("e.textContent.trim().startsWith(text)", "true"), "the Settings button", 10,
+               "[data-controller-node='settings']", "")
+        s.wait(CLICK_TEXT.replace("e.textContent.trim().startsWith(text)", "true"), "the Advanced tab", 10,
+               "[data-controller-node='settings-nav-advanced']", "")
+        got = check_connection(s, "Good connection.", "game port open")
+        lines = got[1:]
+        want = ["Launcher server 127.0.0.1:", "Game entrance 127.0.0.1:53310: ", "Account API 127.0.0.1:"]
+        if len(lines) != 3 or any(not l.startswith(w) or "5/5 answered" not in l for l, w in zip(lines, want)):
+            fail("connection check lines %r" % lines)
+        ok("Check connection (game port open): %r; %s" % (got[0], " | ".join(lines)))
+        if os.environ.get("SHOTS"):
+            s.js("document.querySelector('.hv-ping-result').scrollIntoView({block: 'end'});")
+            time.sleep(0.5)
+            s.screenshot(os.path.join(os.environ["SHOTS"], "settings-check-connection-good.png"))
+        listener.close()
+        started = time.time()
+        got = check_connection(s, "Cannot reach the game server", "game port closed")
+        took = time.time() - started
+        entrance = [l for l in got[1:] if l.startswith("Game entrance")]
+        if not entrance or "refused" not in entrance[0] or "(0/2 answered)" not in entrance[0]:
+            fail("connection check with the game port closed: %r" % got)
+        ok("Check connection (game port closed, %.1f s): %r; %s" % (took, got[0], entrance[0]))
+        if os.environ.get("SHOTS"):
+            s.js("document.querySelector('.hv-ping-result').scrollIntoView({block: 'end'});")
+            time.sleep(0.5)
+            s.screenshot(os.path.join(os.environ["SHOTS"], "settings-check-connection-down.png"))
+        s.wait(CLICK_TEXT, "the Save report button", 20, "[data-controller-node='settings-hv-report-save']",
+               "Save report")
+        shown = s.wait("""const e = [...document.querySelectorAll('.hv-report-path')]
+                            .find((x) => x.textContent.includes('problem-report-'));
+                          return e ? e.textContent.trim() : null;""", "the report's path on the page", 30)
+    finally:
+        s.close()
+        listener.close()
+    text = open(os.path.join(logs, os.path.basename(shown)), encoding="utf-8").read()
+    for want in ("Connection check: ", "UTC, unreachable: Cannot reach the game server",
+                 "Connection check, target: Game entrance 127.0.0.1:53310: refused"):
+        if want not in text:
+            fail("report %s lacks %r" % (os.path.basename(shown), want))
+    ok("report %s has the last connection check" % os.path.basename(shown))
+    log = open(os.path.join(logs, "mezeporta.log"), encoding="utf-8", errors="replace").read()
+    if "connection check: unreachable" not in log:
+        fail("mezeporta.log has no connection check result")
+    ok("mezeporta.log has the connection check")
+
+
 def scenario_report(game, state):
     logs = os.path.join(game, "Mezeporta", "logs")
     read = lambda name: open(os.path.join(logs, name), encoding="utf-8", errors="replace").read()
@@ -990,7 +1071,7 @@ def main():
         shots = os.path.abspath(sys.argv[4]) if len(sys.argv) > 4 else None
         return scenario_events(os.path.abspath(game), os.path.abspath(state), shots)
     {"patch": scenario_patch, "proton": scenario_proton, "cancel": scenario_cancel,
-     "report": scenario_report, "update": scenario_update}[scenario](os.path.abspath(game), os.path.abspath(state))
+     "report": scenario_report, "ping": scenario_ping, "update": scenario_update}[scenario](os.path.abspath(game), os.path.abspath(state))
 
 
 if __name__ == "__main__":

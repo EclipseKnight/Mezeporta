@@ -43,6 +43,7 @@ mod hv_ipc_guard;
 mod hv_log;
 mod hv_patch;
 mod hv_patch_cache;
+mod hv_ping;
 mod hv_proton;
 mod hv_update;
 mod manifest;
@@ -5760,6 +5761,10 @@ fn hv_report_settings(state_sync: &TauriStateSync) -> Vec<(String, String)> {
             None => "(no record)".into(),
         },
     );
+    // Hunsterverse (1.5.4-hv10): the last "Check connection" of this run (hv_ping.rs).
+    for (k, v) in hv_ping::report_lines() {
+        add(&k, v);
+    }
     out
 }
 
@@ -5960,6 +5965,38 @@ async fn hv_problem_report(
         folder: dir.map(|d| d.display().to_string()).unwrap_or_default(),
         text,
     })
+}
+
+/// Hunsterverse (1.5.4-hv10): Settings, Advanced, "Check connection": TCP
+/// connect times from this PC to the selected server's ports (hv_ping.rs).
+#[tauri::command]
+async fn hv_check_connection(state: tauri::State<'_, TauriState>) -> Result<hv_ping::CheckResult, String> {
+    let targets = {
+        let state_sync = state.state_sync.lock().await;
+        let endpoint = &state_sync.current_endpoint;
+        // The mode login uses: the server's own, else the launcher setting.
+        let mode = if endpoint.server_mode.is_empty() || endpoint.server_mode == SERVER_MODE_API {
+            &state_sync.launcher_prefs.server_mode
+        } else {
+            &endpoint.server_mode
+        };
+        hv_ping::targets_for(endpoint, mode == SERVER_MODE_SIGNV1)
+    };
+    if targets.is_empty() {
+        return Err("No server is selected.".to_string());
+    }
+    info!(
+        "connection check: {}",
+        targets.iter().map(|t| format!("{} {}:{}", t.label, t.host, t.port)).collect::<Vec<_>>().join(", ")
+    );
+    let result = tauri::async_runtime::spawn_blocking(move || hv_ping::check(&targets))
+        .await
+        .map_err(|e| format!("the connection check failed: {e}"))??;
+    info!("connection check: {} {}", result.verdict.word(), result.summary);
+    for t in &result.targets {
+        info!("connection check: {}", t.line);
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -6421,6 +6458,7 @@ fn main() {
                     hv_install_launcher_update,
                     hv_live_events,
                     hv_problem_report,
+                    hv_check_connection,
                     hv_open_log_folder,
                     hv_log_ui,
                     hv_last_game_exit,

@@ -50,7 +50,7 @@ impl Endpoint {
             .unwrap_or_else(|| self.url.to_owned())
     }
 
-    fn resolved_launcher_port(&self) -> Option<u16> {
+    pub(crate) fn resolved_launcher_port(&self) -> Option<u16> {
         self.launcher_port.or_else(|| {
             self.parsed_url()
                 .and_then(|url| url.port_or_known_default())

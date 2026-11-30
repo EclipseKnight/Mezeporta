@@ -79,6 +79,42 @@ async function onHvProblemReport(copy) {
   }
 }
 
+// Hunsterverse (1.5.4-hv10): "Check connection" (hv_ping.rs): TCP connect
+// times from this PC to the selected server's ports, 5 each, in the backend
+// (never blocks the page). The last result also goes into the problem report.
+const hvPing = reactive({ busy: false, result: null, error: "" });
+const HV_PING_VERDICTS = {
+  good: ["hv-ping-good", "Good connection."],
+  ok: ["hv-ping-ok", "OK connection: playable, small delays possible."],
+  high: ["hv-ping-high", "High ping: expect lag in game."],
+  unreachable: [
+    "hv-ping-unreachable",
+    "Cannot reach the game server: it may be down or restarting, or your internet or a firewall blocks it.",
+  ],
+};
+const hvPingHeadline = computed(() => {
+  const r = hvPing.result;
+  if (!r) return "";
+  const [key, fallback] = HV_PING_VERDICTS[r.verdict] || HV_PING_VERDICTS.unreachable;
+  let text = t(key, fallback);
+  if (r.unstable) text += " " + t("hv-ping-unstable", "Some attempts failed: the connection may be unstable.");
+  return text;
+});
+async function onHvCheckConnection() {
+  if (hvPing.busy) return;
+  playSelect();
+  hvPing.busy = true;
+  hvPing.error = "";
+  try {
+    hvPing.result = await invoke("hv_check_connection");
+  } catch (error) {
+    hvPing.result = null;
+    hvPing.error = `${t("hv-ping-failed", "Could not check the connection")}: ${error}`;
+  } finally {
+    hvPing.busy = false;
+  }
+}
+
 // Hunsterverse (1.5.4-hv6): Linux, the next game start with Wine's debug
 // output in game.log (hv_crash.rs; state shared with the crash message).
 async function onHvDebugLaunch() {
@@ -2228,6 +2264,39 @@ function onMaxCharDisplayNumberInput(value) {
           :lock-tooltip="settingsLockTooltip"
         />
 
+        <SettingsItem :name="$t('hv-ping-label', 'Connection')" info-key="hv-check-connection">
+          <div class="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              class="settings-resolution-action-button"
+              data-settings-info-key="hv-check-connection"
+              data-controller-clickable="true"
+              data-controller-size="big"
+              data-controller-node="settings-hv-check-connection"
+              :disabled="hvPing.busy"
+              @mouseenter="playHover()"
+              @click="onHvCheckConnection()"
+            >
+              {{ hvPing.busy ? $t("hv-ping-busy", "Checking...") : $t("hv-ping-button", "Check connection") }}
+            </button>
+          </div>
+          <template #extended>
+            <div
+              v-if="hvPing.result"
+              class="settings-game-folder-description hv-report-status hv-ping-result"
+              :class="{ 'settings-inline-error': hvPing.result.verdict === 'unreachable' }"
+            >
+              <div class="hv-ping-headline" :data-verdict="hvPing.result.verdict">{{ hvPingHeadline }}</div>
+              <div v-for="target in hvPing.result.targets" :key="target.label + target.port" class="hv-ping-line">
+                {{ target.line }}
+              </div>
+            </div>
+            <div v-if="hvPing.error" class="settings-game-folder-description hv-report-status settings-inline-error">
+              {{ hvPing.error }}
+            </div>
+          </template>
+        </SettingsItem>
+
         <SettingsItem :name="$t('hv-report-label', 'Problem report')" info-key="hv-problem-report">
           <div class="flex flex-wrap items-center justify-center gap-3">
             <button
@@ -2641,6 +2710,15 @@ function onMaxCharDisplayNumberInput(value) {
   color: #ffd7a0;
 }
 
+.hv-ping-headline {
+  font-weight: 600;
+}
+.hv-ping-line {
+  margin-top: 0.25rem;
+  font-family: monospace;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .hv-report-path {
   margin-top: 0.25rem;
   font-family: monospace;

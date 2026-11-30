@@ -220,6 +220,13 @@ export const SETTINGS_INFO = Object.freeze({
     bodyKey: "settings-info-launcher-hardware-acceleration-body",
     bodyFallback: "Linux GPU rendering. Turn off only for display issues. Restart required.",
   },
+  "hv-check-connection": {
+    titleKey: "hv-ping-label",
+    titleFallback: "Connection",
+    bodyKey: "settings-info-hv-check-connection-body",
+    bodyFallback:
+      "Check connection measures your ping to the selected server: how long a connection from this PC to its login and game ports takes (5 tries each), plus the account website's API. Under 80 ms is good, under 150 ms OK, above that you may notice lag. If the server is down it says so. The last result goes into the problem report.",
+  },
   "hv-problem-report": {
     titleKey: "hv-report-label",
     titleFallback: "Problem report",

@@ -17,6 +17,7 @@ this folder (including the Linux zip's `run-mezeporta.sh`, since hv6),
 | 1.5.4-hv7 (built 2026-11-24, not published) | Steam Deck: the game ended right after Start with exit code 5. `proton run` starts the game through Proton's `steam.exe`, which does not pass the launcher's stdin (the start data) on, so `meze-deps.exe` read nothing. Proton now runs `getcompatpath` (prefix set-up) then `runinprefix meze-deps.exe --stdin-b64`; plain Wine unchanged. A debug launch on Proton also gets Proton's own log where the Proton command passes the variables on (the installer's `proton-host.sh` does not yet). "The game's start data (hv7)" under "Proton on the Steam Deck", below |
 | 1.5.4-hv8 (built 2026-11-24, Windows and Linux) | Includes hv7. The restart after "Update and restart" on Windows: "could not restart the launcher: The request is not supported. (os error 50)" and launchers that just closed. Up to hv7 the restart's spawn passed on the stale standard handles `FreeConsole` leaves behind; now those are cleared at start, the restart tries CreateProcess (no handles, no console), then ShellExecuteEx, then `explorer.exe`, watching each for an early end; the single-instance lock is released first; if nothing starts, a notice (not an error) says the update is installed and to open the launcher again. A new launcher whose predecessor (up to hv7) is still running after 20 s starts anyway instead of exiting as a "duplicate". The log says "started after an update from <version>" (Windows and Linux) and each restart attempt. "Restart after an update (hv8)", below |
 | 1.5.4-hv9 (built 2026-11-29, Windows and Linux, not published) | Includes hv8. A launcher window where every action said `TypeError: window.__TAURI_IPC__ is not a function` (no login, could not be closed; player report 2026-11-29). Now the page covers itself with a notice at once; the launcher reloads it once after 10 s, and after 25 s saves a problem report from Rust (no IPC needed), says what to do in a system message and closes on OK. Our wry copy logs (and retries once) when WebView2 refuses an initialization script, which upstream wry ignored; the log and the report show the WebView2 / WebKitGTK version. "Launcher page without IPC (hv9)", below |
+| 1.5.4-hv10 (not built yet) | Includes hv9. Settings, Advanced, **Check connection**: the player's ping to the selected server (TCP connect time to its launcher/sign port and game entrance port, 5 tries each, median and min/max, a short verdict: good < 80 ms, OK < 150 ms, high above; the account API as a third line), also when the server is down; the last result goes into the problem report. "Check connection (hv10)", below |
 
 ## Client patch choice (hv2)
 
@@ -535,7 +536,8 @@ The report (`hv_log::build_report`): system (as at start, plus the Wine
 version), the launcher's settings (look, language, server and its ports,
 server mode, game folder, game version, Wine prefix mode and path,
 controller DLLs, hardware acceleration, DPI fix, Dev Mode, logged in and the
-patch server, patch offered, the active server, the installed patch record), the
+patch server, patch offered, the active server, the installed patch record,
+since hv10 the last "Check connection" of this run), the
 crash part (next section: last game start, game files, hvmods' crash files,
 Windows Error Reporting), then the end of each log: `mezeporta.log` and `.1` (1500 lines each), `.2`
 (500), `game.log` (400) and `.1` (200), `run-mezeporta.log` (300) and `.1`
@@ -770,6 +772,48 @@ report saved and the message (screenshot), OK closed the launcher (exit 0);
 the same build without the drop logged `launcher page ready` after about
 1 s and did nothing else. Not tried on Windows (no WebView2 here).
 
+## Check connection (hv10, `hv_ping.rs`)
+
+Owner's request (2026-11-30): players want to test their ping to the
+server. Settings, Advanced (both looks), "Connection": **Check connection**.
+
+- What it measures: the time a TCP connect from the player's PC takes (one
+  round trip, SYN to SYN-ACK), not ICMP ping (needs administrator rights on
+  Windows, often blocked or missing under Wine/Proton; a TCP connect works
+  everywhere, the Deck included). Targets come from the selected server
+  entry, nothing is hard-coded: its launcher port (SignV1 mode: "Sign
+  server", `launcherPort` or 53312; API mode: "Launcher server", the
+  wrapper's port) and its game port ("Game entrance", `gamePort` or 53310,
+  the same defaults as login and game start); for Hunsterverse servers
+  (`HUNSTERVERSE_HOSTS`) also "Account API (HTTPS)", port 443 of
+  `HUNSTERVERSE_API`. Channel ports are not measured: the launcher does not
+  know them (the game gets them from the entrance server). Same host, so
+  the entrance time stands for them.
+- 5 connects per target, 2.5 s timeout each, 150 ms apart; the targets run
+  in parallel in the backend (`spawn_blocking`, the page stays live; one
+  check at a time). A target whose first 2 tries both fail is given up, so a
+  server that is down answers within about 5 s. The host is resolved once,
+  IPv4 first.
+- Shown: a headline from the verdict (the slowest game-server median; the
+  API line does not count): "Good connection." (< 80 ms), "OK connection:
+  playable, small delays possible." (< 150 ms), "High ping: expect lag in
+  game.", or, when the sign/launcher or entrance port never answered,
+  "Cannot reach the game server: it may be down or restarting, or your
+  internet or a firewall blocks it." (in red); "Some attempts failed: the
+  connection may be unstable." when some tries failed. Then one line per
+  target: `Game entrance 129.213.54.221:53310: 42 ms (min 40, max 47), 5/5
+  answered`, or why it failed (`refused (nothing is listening on this
+  port)`, `no answer within 2.5 s`, `could not find the address of ...`).
+  Strings in English and Japanese (`hv-ping-*`).
+- The problem report's settings part gets `Connection check: <time> UTC,
+  <verdict>: <sentence>` and one `Connection check, target:` line per target
+  (or "not run in this launcher session"); `mezeporta.log` gets the same
+  lines. Kept in memory only: the check of this launcher run.
+- Server side: each connect opens and closes a connection without sending
+  anything. Erupe's sign server logs `Error initializing connection` (EOF)
+  and the entrance server `Failed to read 8 NULL init` for each, so one check
+  adds up to 5 such lines per port to Erupe's log.
+
 ## Making a release
 
 1. Bump the version in `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`
@@ -888,6 +932,21 @@ launcher updates; launchers already updated stay on it until a newer release.
 - `bash hunsterverse/tests/run-mezeporta.test.sh`: `run-mezeporta.sh` with a
   stand-in launcher: not a terminal (output and errors in the log, exit code
   kept), rotation, a terminal (`script`), no writable log folder.
+- hv10, in the same `hv` tests (`hv_ping`): median/min/max, the verdict
+  bands (80 and 150 ms), the overall verdict (slowest game-server target,
+  the API line not counted, unreachable when one never answered, unstable
+  when some tries failed), the lines, a local TCP listener (3/3 answered,
+  good) beside a closed port (refused, given up after 2 tries), an unknown
+  host, the report lines before and after a check, and the targets from a
+  server entry (SignV1 and API mode, the default ports, the API line only
+  for Hunsterverse).
+- `test-e2e.sh` scenario `ping` (hv10): Settings, Advanced, Check
+  connection before logging in, with a listener on 127.0.0.1:53310: "Good
+  connection." and 3 lines (launcher server, game entrance, account API, 5/5
+  each); without it: "Cannot reach the game server", the entrance line
+  "refused ... (0/2 answered)", about 1 s; Save report then has the
+  `Connection check` lines and `mezeporta.log` the check. Screenshots with
+  `SHOTS` (`settings-check-connection-good.png`, `-down.png`).
 - `test-e2e.sh` scenario `report` (hv6), after `proton` and `cancel` started
   the game: `game.log` has the stand-in Proton's start and exit code 0;
   Settings, Advanced, Save report writes the report (system, settings, the
