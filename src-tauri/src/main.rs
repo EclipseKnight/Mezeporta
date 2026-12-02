@@ -39,6 +39,7 @@ mod endpoint;
 mod hv_crash;
 mod hv_dpi;
 mod hv_events;
+mod hv_folder;
 mod hv_ipc_guard;
 mod hv_log;
 mod hv_patch;
@@ -6178,6 +6179,14 @@ fn main() {
         std::process::exit(code);
     }
 
+    // Hunsterverse (1.5.4-hv10): started in another folder (an installer's
+    // finish page, a shortcut's empty "Start in", another program), switch to
+    // the launcher's own folder when its settings or the game are there, so
+    // the GUI, CLI mode and every later current_dir() agree (hv_folder.rs).
+    // Logged once the log file is open.
+    #[cfg(windows)]
+    let folder_switch = hv_folder::start_in_launcher_folder(CONFIG_STORE_REL_PATH);
+
     // Check for CLI mode before single-instance check.
     // A console-subsystem executable launched from cmd waits for us to exit,
     // so stdin is properly owned by this process.
@@ -6211,6 +6220,12 @@ fn main() {
     match hv_log::attach_file(&default_effective_folder()) {
         Some(dir) => info!("log folder: {}", dir.display()),
         None => warn!("no log folder could be written; logging to stdout only"),
+    }
+    #[cfg(windows)]
+    match folder_switch {
+        Some(Ok(line)) => info!("{line}"),
+        Some(Err(line)) => warn!("{line}"),
+        None => {}
     }
     hv_log::log_system_info();
     if let Some(dir) = hv_log::log_dir() {
