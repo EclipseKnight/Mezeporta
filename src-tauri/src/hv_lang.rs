@@ -2,7 +2,7 @@
 //
 // The game picks its text files by mhf.ini [LOCALIZATION] LANGUAGE, which
 // meze-butter reads at every start (layout_zz.rs): 2 loads our patch's
-// dat/localize-dat/localize-jpn-{mhfpac,mhfinf,mhfdat}.bin, no key or 0 the
+// dat/localize-dat/localize-jpn-{mhfpac,mhfinf,mhfdat,mhfsqd,mhfrcc}.bin, no key or 0 the
 // English files (hvmhfz_re docs/language-toggle.md). hvmods asks the same
 // question in town and keeps the answer in hvmods-lang.dat ("HVL1" + 0
 // English / 1 Japanese, mod_lang.c); writing that file here means hvmods does
@@ -10,7 +10,7 @@
 //
 // The launcher asks before the first game start when neither file says
 // anything yet (no LANGUAGE key in mhf.ini and no hvmods-lang.dat) and the
-// three Japanese files are in the game folder (without them the game stops at
+// five Japanese files are in the game folder (without them the game stops at
 // "(4)Could not open the file", so Japanese is never offered). Settings,
 // Settings, "Game language" changes it later with the same two writes.
 //
@@ -33,10 +33,12 @@ pub const KEY: &str = "LANGUAGE";
 pub const INI_JAPANESE: i64 = 2;
 pub const ANSWER_FILE: &str = "hvmods-lang.dat";
 const ANSWER_MAGIC: &[u8; 4] = b"HVL1";
-pub const JAPANESE_FILES: [&str; 3] = [
+pub const JAPANESE_FILES: [&str; 5] = [
     "dat/localize-dat/localize-jpn-mhfpac.bin",
     "dat/localize-dat/localize-jpn-mhfinf.bin",
     "dat/localize-dat/localize-jpn-mhfdat.bin",
+    "dat/localize-dat/localize-jpn-mhfsqd.bin",
+    "dat/localize-dat/localize-jpn-mhfrcc.bin",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -48,7 +50,7 @@ pub struct GameLanguage {
     pub ini_set: bool,
     /// hvmods-lang.dat holds an answer.
     pub answered: bool,
-    /// The three Japanese text files are in the game folder.
+    /// The five Japanese text files are in the game folder (as hvmods requires).
     pub japanese_available: bool,
     /// Ask before the next game start.
     pub ask: bool,
@@ -400,7 +402,7 @@ mod tests {
         assert!(set(&dir, true).is_err());
         assert_eq!(fs::read_to_string(dir.join("mhf.ini")).unwrap(), "[SCREEN]\r\nBRIGHT=0\r\n");
         assert!(!dir.join(ANSWER_FILE).exists());
-        // two of three files: still not offered
+        // four of five files: still not offered
         add_japanese_files(&dir);
         fs::remove_file(dir.join(JAPANESE_FILES[2])).unwrap();
         assert!(!state(&dir).ask);

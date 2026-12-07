@@ -68,7 +68,7 @@
 #           server" (refused) without; the report and mezeporta.log carry it
 #           (screenshots with SHOTS).
 #   lang:   (hv11) the game language question: no Japanese files, nothing
-#           asked or written; with the three stand-in files Start asks "Game
+#           asked or written; with the five stand-in files Start asks "Game
 #           language / ゲームの言語" and waits, 日本語 adds mhf.ini
 #           [LOCALIZATION] LANGUAGE=2 (other lines kept), writes
 #           hvmods-lang.dat "HVL1"+1 and turns the launcher Japanese, then

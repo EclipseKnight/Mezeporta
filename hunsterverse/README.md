@@ -777,7 +777,7 @@ the same build without the drop logged `launcher page ready` after about
 
 The game picks its text files by `mhf.ini` `[LOCALIZATION] LANGUAGE`, which
 meze-butter reads at every start: 2 loads our patch's
-`dat/localize-dat/localize-jpn-{mhfpac,mhfinf,mhfdat}.bin`, no key or 0 the
+`dat/localize-dat/localize-jpn-{mhfpac,mhfinf,mhfdat,mhfsqd,mhfrcc}.bin`, no key or 0 the
 English files (hvmhfz_re `docs/language-toggle.md`). hvmods asks the same
 question in town and keeps the answer in `hvmods-lang.dat` (`HVL1` + 0
 English / 1 Japanese, `mod_lang.c`); the launcher writes that file too, so
@@ -786,7 +786,7 @@ hvmods does not ask again.
 - **When it asks:** at Start (or a new character's start), before the
   loading screen, when `mhf.ini` has no `LANGUAGE` key (any value counts,
   section and key names without case), there is no valid `hvmods-lang.dat`,
-  and all three Japanese files are in the game folder. Without them Japanese
+  and all five Japanese files are in the game folder. Without them Japanese
   is never offered (the game would stop at "(4)Could not open the file"), so
   nothing is asked and nothing written; the question comes once the patch
   has brought them. The command-line start (`cli.rs`) never asks: hvmods asks
@@ -994,13 +994,13 @@ launcher updates; launchers already updated stay on it until a newer release.
   GetPrivateProfileInt's number reading, the line edit (key replaced, key
   added to its section, section added at the end, no final newline, LF and
   CRLF files, Shift-JIS bytes kept), `hvmods-lang.dat` as hvmods reads it,
-  when to ask (no Japanese files or two of three: never; a key or an answer:
+  when to ask (no Japanese files or four of five: never; a key or an answer:
   not again; a broken answer file: asked), and both writes (Japanese refused
   without its files, English without them, `mhf.ini` created when missing).
   `node --test`: `src/hvGameLanguage.js` (when to ask, the setting's value
   and when it can change, the launcher locale after the answer).
 - `test-e2e.sh` scenario `lang` (hv11): no Japanese files: Start asks
-  nothing and writes nothing; with three stand-in files Start shows the
+  nothing and writes nothing; with five stand-in files Start shows the
   question and the game waits; 日本語 adds `[LOCALIZATION]` `LANGUAGE=2` to
   `mhf.ini` (every other line kept), writes `HVL1`+1 and the launcher locale
   `jp`, and the game starts; the next start asks nothing; Settings, Game

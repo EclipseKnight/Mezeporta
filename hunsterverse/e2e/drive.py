@@ -900,7 +900,8 @@ def start_game(s, state, what):
 
 
 JAPANESE_FILES = ("dat/localize-dat/localize-jpn-mhfpac.bin", "dat/localize-dat/localize-jpn-mhfinf.bin",
-                  "dat/localize-dat/localize-jpn-mhfdat.bin")
+                  "dat/localize-dat/localize-jpn-mhfdat.bin", "dat/localize-dat/localize-jpn-mhfsqd.bin",
+                  "dat/localize-dat/localize-jpn-mhfrcc.bin")
 LANG_INI = "[SCREEN]\r\nBRIGHT=0\r\n; kept comment\r\n[SOUND]\r\nSOUND_SE=7\r\n"
 
 
