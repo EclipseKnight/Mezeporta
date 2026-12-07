@@ -899,6 +899,160 @@ def start_game(s, state, what):
     fail("%s: the game was not started" % what)
 
 
+JAPANESE_FILES = ("dat/localize-dat/localize-jpn-mhfpac.bin", "dat/localize-dat/localize-jpn-mhfinf.bin",
+                  "dat/localize-dat/localize-jpn-mhfdat.bin")
+LANG_INI = "[SCREEN]\r\nBRIGHT=0\r\n; kept comment\r\n[SOUND]\r\nSOUND_SE=7\r\n"
+
+
+def store_locale(game, value=None):
+    """The launcher's own locale in Mezeporta/config.json (set it with value)."""
+    path = os.path.join(game, "Mezeporta", "config.json")
+    with open(path) as f:
+        cfg = json.load(f)
+    if value is not None:
+        cfg["locale"] = value
+        with open(path, "w") as f:
+            json.dump(cfg, f, indent=2)
+    return cfg.get("locale")
+
+
+def wait_file(path, want, what, timeout=20):
+    end = time.time() + timeout
+    got = None
+    while time.time() < end:
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                got = f.read()
+            if got == want:
+                return
+        time.sleep(0.3)
+    fail("%s: %s is %r, expected %r" % (what, os.path.basename(path), got, want))
+
+
+def close_early_exit(s, what):
+    """The stand-in game ends at once, so the next launcher start shows hv6's
+    early-exit message; close it (its last button, Close in any locale) so the
+    screenshots show what is under it."""
+    s.wait("""const p = document.querySelector('.hv-panel[role=dialog] h2');
+              if (!p) return false;
+              const b = [...p.closest('.hv-panel').querySelectorAll('button')].pop();
+              b.click(); return true;""", "the early-exit message (%s)" % what, 30)
+    s.wait("return !document.querySelector('.hv-panel[role=dialog] h2');", "the message to close", 10)
+
+
+def scenario_lang(game, state):
+    """hv11: the game language question before the first start (hv_lang.rs).
+    Without the Japanese files nothing is asked or written; with them Start
+    asks "Game language / ゲームの言語", 日本語 writes mhf.ini [LOCALIZATION]
+    LANGUAGE=2 (every other line kept) and hvmods-lang.dat "HVL1"+1, the
+    launcher turns Japanese, and the game starts; the next start asks
+    nothing; Settings, Game language back to English writes 0 and "HVL1"+0."""
+    exe = os.path.join(game, "mezeporta-bin")
+    ini = os.path.join(game, "mhf.ini")
+    dat = os.path.join(game, "hvmods-lang.dat")
+    locale_before = store_locale(game)
+    with open(ini, "wb") as f:
+        f.write(LANG_INI.encode())
+    for p in [dat] + [os.path.join(game, r) for r in JAPANESE_FILES]:
+        if os.path.exists(p):
+            os.remove(p)
+    try:
+        s = Session(exe)
+        try:
+            login(s)
+            start_game(s, state, "no Japanese files")
+        finally:
+            s.close()
+        if open(ini, "rb").read() != LANG_INI.encode() or os.path.exists(dat):
+            fail("no Japanese files: mhf.ini or hvmods-lang.dat written")
+        ok("no Japanese files: no question, mhf.ini unchanged, no hvmods-lang.dat")
+
+        for rel in JAPANESE_FILES:
+            os.makedirs(os.path.dirname(os.path.join(game, rel)), exist_ok=True)
+            with open(os.path.join(game, rel), "wb") as f:
+                f.write(b"stand-in Japanese text\n")
+        calls = os.path.join(state, "proton-calls.log")
+        before = os.path.getsize(calls) if os.path.exists(calls) else 0
+        s = Session(exe)
+        try:
+            login(s)
+            close_early_exit(s, "before the question")
+            s.wait(CLICK_TEXT.replace("e.textContent.trim().startsWith(text)", "true"), "the Start button", 60,
+                   "[data-controller-node='character-start']", "")
+            title = s.wait("""const b = document.querySelector("[data-hv-game-language='ja']");
+                              if (!b || !(b.offsetWidth || b.offsetHeight)) return null;
+                              return document.querySelector('.launcher-dialog-info-panel').innerText;""",
+                           "the game language question", 30)
+            if "Game language / ゲームの言語" not in title or "ゲームの言語を選んでください" not in title:
+                fail("question text %r" % title)
+            time.sleep(1)
+            if os.path.exists(calls) and os.path.getsize(calls) != before:
+                fail("the game started before the question was answered")
+            ok("first start: the question is shown (%r) and the game waits" % title.splitlines()[0])
+            if os.environ.get("SHOTS"):
+                s.screenshot(os.path.join(os.environ["SHOTS"], "game-language-question.png"))
+            s.js(CLICK_TEXT, "[data-hv-game-language='ja']", "日本語")
+            end = time.time() + 60
+            while time.time() < end:
+                with open(calls) as f:
+                    f.seek(before)
+                    if "END" in f.read():
+                        break
+                time.sleep(0.5)
+            else:
+                fail("日本語: the game was not started")
+        finally:
+            s.close()
+        want = LANG_INI + "[LOCALIZATION]\r\nLANGUAGE=2\r\n"
+        wait_file(ini, want.encode(), "日本語")
+        wait_file(dat, b"HVL1\x01", "日本語")
+        if store_locale(game) != "jp":
+            fail("日本語: launcher locale is %r, expected jp" % store_locale(game))
+        ok("日本語: mhf.ini LANGUAGE=2 added (other lines kept), hvmods-lang.dat HVL1+1, launcher locale jp, game started")
+
+        s = Session(exe)
+        try:
+            login(s)
+            start_game(s, state, "second start (answered)")
+        finally:
+            s.close()
+
+        s = Session(exe)
+        try:
+            login(s)
+            s.wait("return !!document.querySelector(\"[data-controller-node='character-start']\")", "the character page", 90)
+            close_early_exit(s, "before Settings")
+            s.wait(CLICK_TEXT.replace("e.textContent.trim().startsWith(text)", "true"), "the Settings button", 10,
+                   "[data-controller-node='settings']", "")
+            s.wait(CLICK_TEXT.replace("e.textContent.trim().startsWith(text)", "true"), "the Settings tab", 10,
+                   "[data-controller-node='settings-nav-settings']", "")
+            label = s.wait("""const e = document.querySelector("[data-controller-node='settings-hv-game-language']");
+                              return e && !e.disabled ? e.textContent.trim() : null;""", "the Game language setting", 20)
+            if label != "日本語":
+                fail("Game language setting shows %r, expected 日本語" % label)
+            s.js("document.querySelector(\"[data-controller-node='settings-hv-game-language']\").scrollIntoView({block: 'center'});")
+            s.js("document.querySelector(\"[data-controller-node='settings-hv-game-language']\").click();")
+            s.wait(CLICK_TEXT, "the English option", 10, ".settings-dropdown-option", "English")
+            wait_file(ini, (LANG_INI + "[LOCALIZATION]\r\nLANGUAGE=0\r\n").encode(), "Settings, English")
+            wait_file(dat, b"HVL1\x00", "Settings, English")
+            s.wait("""const e = document.querySelector("[data-controller-node='settings-hv-game-language']");
+                      return e && e.textContent.trim() === 'English';""", "the setting showing English", 10)
+            if os.environ.get("SHOTS"):
+                s.wait("return !document.querySelector('.launcher-loading');", "the loading screen to go", 30)
+                time.sleep(1)
+                s.screenshot(os.path.join(os.environ["SHOTS"], "settings-game-language.png"))
+        finally:
+            s.close()
+        ok("Settings, Game language: showed 日本語; English writes LANGUAGE=0 and HVL1+0")
+    finally:
+        for p in [dat] + [os.path.join(game, r) for r in JAPANESE_FILES]:
+            if os.path.exists(p):
+                os.remove(p)
+        with open(ini, "wb") as f:
+            f.write(LANG_INI.encode())
+        store_locale(game, locale_before or "en")
+
+
 def scenario_cancel(game, state):
     """The owner's report (2026-11-23): choose the pre-release, Cancel its
     update, start the game anyway, close it back to the launcher; from then on
@@ -1071,7 +1225,8 @@ def main():
         shots = os.path.abspath(sys.argv[4]) if len(sys.argv) > 4 else None
         return scenario_events(os.path.abspath(game), os.path.abspath(state), shots)
     {"patch": scenario_patch, "proton": scenario_proton, "cancel": scenario_cancel,
-     "report": scenario_report, "ping": scenario_ping, "update": scenario_update}[scenario](os.path.abspath(game), os.path.abspath(state))
+     "report": scenario_report, "ping": scenario_ping, "update": scenario_update,
+     "lang": scenario_lang}[scenario](os.path.abspath(game), os.path.abspath(state))
 
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@ import {
   RESET_PATCH_DIALOG,
   BAN_DIALOG,
   LINUX_PREFIX_DIALOG,
+  GAME_LANGUAGE_DIALOG,
   CHECKING_PATCHER,
   DOWNLOADING_PATCHER,
   RESTORING_PATCHER,
@@ -61,6 +62,7 @@ import {
   dialogConfirmExternalLinkDontShowAgain,
   dialogVersionSwitchStay,
   dialogVersionSwitchYes,
+  dialogGameLanguageSelect,
   dialogVersionSwitchDontAskAgain,
   dialogVersionSignatureSelect,
   patcherLog,
@@ -2505,6 +2507,13 @@ watch(
           </div>
           <div class="text-center versioncheckbody" v-html="store.dialogMessage"></div>
         </template>
+        <!-- Hunsterverse (1.5.4-hv11): the game language before the first start (hv_lang.rs) -->
+        <template v-else-if="store.dialogKind === GAME_LANGUAGE_DIALOG">
+          <div class="text-xl text-center">
+            {{ $t("hv-game-language-question-title", "Game language / ゲームの言語") }}
+          </div>
+          <div class="text-center" v-html="$t('hv-game-language-question-body', 'Which language should the game use? You can change it later in Settings.<br>ゲームの言語を選んでください。あとで設定から変更できます。')"></div>
+        </template>
         <template v-else-if="store.dialogKind === EXTERNAL_LINK_DIALOG">
           <div class="text-xl">
             {{ $t("external-link-open-title", "Open external link") }}
@@ -2738,6 +2747,17 @@ watch(
             @click.prevent="playSelect(); dialogVersionSignatureSelect('none')"
           >
             {{ $t("version-signature-unknown-label", "I don't know") }}
+          </button>
+        </div>
+        <div
+          v-else-if="store.dialogKind === GAME_LANGUAGE_DIALOG"
+          class="version-switch-actions news-default"
+        >
+          <button class="box-text box-lg box-btn" data-hv-game-language="en" @mouseenter="playHover()" @click.prevent="playSelect(); dialogGameLanguageSelect('en')">
+            English
+          </button>
+          <button class="box-text box-lg box-btn" data-hv-game-language="ja" @mouseenter="playHover()" @click.prevent="playSelect(); dialogGameLanguageSelect('ja')">
+            日本語
           </button>
         </div>
         <div

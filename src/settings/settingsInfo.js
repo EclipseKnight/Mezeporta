@@ -220,6 +220,13 @@ export const SETTINGS_INFO = Object.freeze({
     bodyKey: "settings-info-launcher-hardware-acceleration-body",
     bodyFallback: "Linux GPU rendering. Turn off only for display issues. Restart required.",
   },
+  "hv-game-language": {
+    titleKey: "hv-game-language-label",
+    titleFallback: "Game language",
+    bodyKey: "settings-info-hv-game-language-body",
+    bodyFallback:
+      "The language of the game's own text (quests, menus, NPC talk, server messages): English or Japanese. Saved in mhf.ini ([LOCALIZATION] LANGUAGE) and applies from the next game start; the in-game Mod settings show the same choice. Japanese can be chosen once the game's Japanese text files are in the game folder (they come with the game update).",
+  },
   "hv-check-connection": {
     titleKey: "hv-ping-label",
     titleFallback: "Connection",

@@ -7,6 +7,7 @@ import { appWindow } from "@tauri-apps/api/window";
 import { computed, nextTick, reactive, readonly, ref, watch, watchEffect } from "vue";
 
 import { getMessage, setFluentLocale } from "./fluent";
+import { launcherLocaleAfterAnswer, shouldAskGameLanguage } from "./hvGameLanguage";
 import {
   LOGIN_PAGE,
   CLASSIC_STYLE,
@@ -23,6 +24,7 @@ import {
   RESET_PATCH_DIALOG,
   BAN_DIALOG,
   LINUX_PREFIX_DIALOG,
+  GAME_LANGUAGE_DIALOG,
   CHECKING_PATCHER,
   DONE_PATCHER,
   ERROR_PATCHER,
@@ -127,6 +129,8 @@ const storePrivate = reactive({
   dialogError: "",
   dialogMessage: "",
   versionSignatureChoices: [],
+  // Hunsterverse (1.5.4-hv11): the game language of the game folder (hv_lang.rs).
+  hvGameLanguage: null,
   resetPatchCompleted: false,
   resetPatchProgress: 0,
   linuxPrefixInstallCompleted: false,
@@ -862,6 +866,9 @@ export async function runCharacterLaunchAction(action, options = {}) {
   characterLaunchInputLocked = true;
   try {
     if (showLaunchOverlay) {
+      // Hunsterverse (1.5.4-hv11): the game language question before the
+      // first start (all four start buttons use the overlay; hv_lang.rs).
+      await askGameLanguageBeforeStart();
       await startGameLaunchOverlay();
       await nextTick();
       if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
@@ -983,6 +990,7 @@ watch(
     if (isHydratingStore) return;
     try {
       await handleInvoke("set_game_folder", { gameFolder });
+      refreshGameLanguage(); // Hunsterverse (1.5.4-hv11): the new folder's mhf.ini
       if (storePrivate.currentEndpoint) {
         await setCurrentEndpoint({ ...storePrivate.currentEndpoint }, { showLoading: false });
       }
@@ -2657,6 +2665,9 @@ export function closeDialog() {
   if (storePrivate.dialogKind === EXTERNAL_LINK_DIALOG) {
     resolveExternalLinkPrompt(false);
   }
+  if (storePrivate.dialogKind === GAME_LANGUAGE_DIALOG) {
+    resolveGameLanguagePrompt("en");
+  }
   stopResetProgressAnimation();
   stopLinuxPrefixProgressAnimation();
   storePrivate.dialogOpen = false;
@@ -2693,6 +2704,7 @@ let pendingResetGameFolder = null;
 let pendingExternalLink = null;
 let pendingVersionSwitchPrompt = null;
 let pendingVersionSignaturePrompt = null;
+let pendingGameLanguagePrompt = null;
 let lastEndpointKey = null;
 let endpointAssetRequestId = 0;
 let resetPatchProgressTimer = null;
@@ -2826,6 +2838,63 @@ async function resolveVersionSwitchSignature(targetVersion, versionInfo) {
     return normalizeFriendSignature(targetVersion, signatureOptions[0], hdVersion);
   }
   return resolveSignatureFromClientMode(targetVersion, versionInfo?.clientMode, hdVersion);
+}
+
+// Hunsterverse (1.5.4-hv11): the game's language (hv_lang.rs). The state of
+// the folder the game starts in; null when it could not be read.
+export async function refreshGameLanguage() {
+  try {
+    storePrivate.hvGameLanguage = await invoke("hv_game_language");
+  } catch (_error) {
+    storePrivate.hvGameLanguage = null;
+  }
+  return storePrivate.hvGameLanguage;
+}
+
+// mhf.ini [LOCALIZATION] LANGUAGE and hvmods-lang.dat (the question's answer
+// and the setting do the same writes). Throws the error text.
+export async function setGameLanguage(japanese) {
+  storePrivate.hvGameLanguage = await invoke("hv_set_game_language", {
+    japanese: Boolean(japanese),
+  });
+  return storePrivate.hvGameLanguage;
+}
+
+function resolveGameLanguagePrompt(choice) {
+  if (!pendingGameLanguagePrompt) return;
+  pendingGameLanguagePrompt.resolve(choice);
+  pendingGameLanguagePrompt = null;
+}
+
+export function dialogGameLanguageSelect(choice) {
+  resolveGameLanguagePrompt(choice === "ja" ? "ja" : "en");
+  storePrivate.dialogOpen = false;
+  storePrivate.dialogMessage = "";
+}
+
+// First run (no LANGUAGE in mhf.ini, no hvmods-lang.dat, the Japanese files
+// there): ask, write the answer, and show the launcher in Japanese too when
+// Japanese was chosen. Closing the question (Esc) answers English, as in
+// hvmods. A failed write is logged and the game starts anyway.
+async function askGameLanguageBeforeStart() {
+  const state = await refreshGameLanguage();
+  if (!shouldAskGameLanguage(state)) return;
+  resolveGameLanguagePrompt("en");
+  const choice = await new Promise((resolve) => {
+    pendingGameLanguagePrompt = { resolve };
+    storePrivate.dialogError = "";
+    storePrivate.dialogMessage = "";
+    storePrivate.dialogKind = GAME_LANGUAGE_DIALOG;
+    storePrivate.dialogOpen = true;
+  });
+  const japanese = choice === "ja";
+  try {
+    await setGameLanguage(japanese);
+  } catch (error) {
+    logText("error", String(error));
+    return;
+  }
+  storeMut.locale = launcherLocaleAfterAnswer(storeMut.locale, japanese);
 }
 
 export function confirmExternalLinkOpen(url) {

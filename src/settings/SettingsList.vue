@@ -36,7 +36,14 @@ import {
   friendSignatureEntriesForVersion,
   friendSignatureDisplayLabel,
   setCurrentEndpoint,
+  refreshGameLanguage,
+  setGameLanguage,
 } from "../store";
+import {
+  GAME_LANGUAGE_OPTIONS,
+  gameLanguageChangeable,
+  gameLanguageValue,
+} from "../hvGameLanguage";
 import SettingsItem from "./SettingsItem.vue";
 import SettingsCheckbox from "./SettingsCheckbox.vue";
 import SettingsButton from "./SettingsButton.vue";
@@ -122,6 +129,40 @@ async function onHvDebugLaunch() {
   await setHvDebugLaunch(!hvDebugLaunch.on);
 }
 onMounted(loadHvDebugLaunch);
+
+// Hunsterverse (1.5.4-hv11): "Game language" (hv_lang.rs): mhf.ini
+// [LOCALIZATION] LANGUAGE and hvmods-lang.dat, the same writes as the
+// question before the first start. Japanese only with its files there.
+const hvGameLanguage = reactive({ busy: false, saved: false, error: "" });
+const hvGameLanguageNote = computed(() => {
+  if (hvGameLanguage.error) return "";
+  if (hvGameLanguage.saved) return t("hv-game-language-saved", "Applies from the next game start.");
+  const state = store.hvGameLanguage;
+  if (state && !state.japaneseAvailable) {
+    return t(
+      "hv-game-language-unavailable",
+      "Japanese needs the game's Japanese text files: update the game (Patch) first."
+    );
+  }
+  return "";
+});
+async function onGameLanguageChange(value) {
+  const japanese = value === "ja";
+  if (hvGameLanguage.busy || japanese === Boolean(store.hvGameLanguage?.japanese)) return;
+  hvGameLanguage.busy = true;
+  hvGameLanguage.error = "";
+  hvGameLanguage.saved = false;
+  try {
+    await setGameLanguage(japanese);
+    hvGameLanguage.saved = true;
+  } catch (error) {
+    hvGameLanguage.error = `${t("hv-game-language-failed", "Could not change the game language")}: ${error}`;
+    await refreshGameLanguage();
+  } finally {
+    hvGameLanguage.busy = false;
+  }
+}
+onMounted(refreshGameLanguage);
 
 const HD_CAPABLE_VERSIONS = ["G6", "G7", "G9.1", "G10.1", "Z1", "Z2", "Z2T", "ZZ"];
 const GAME_BRANCHES = ["Online", "Forward", "G", "Z"];
@@ -1800,6 +1841,26 @@ function onMaxCharDisplayNumberInput(value) {
           :name="$t('match-monitor-resolution-label', 'Match monitor resolution')"
           info-key="match-monitor-resolution"
         />
+
+        <!-- Hunsterverse (1.5.4-hv11): the game's language (hv_lang.rs) -->
+        <SettingsItem :name="$t('hv-game-language-label', 'Game language')" info-key="hv-game-language">
+          <div class="flex flex-col items-start gap-1">
+            <SettingsDropdown
+              :model-value="gameLanguageValue(store.hvGameLanguage)"
+              :options="GAME_LANGUAGE_OPTIONS"
+              :disabled="hvGameLanguage.busy || !gameLanguageChangeable(store.hvGameLanguage)"
+              info-key="hv-game-language"
+              controller-node="settings-hv-game-language"
+              @change="onGameLanguageChange"
+            />
+            <div v-if="hvGameLanguageNote" class="settings-game-folder-description">
+              {{ hvGameLanguageNote }}
+            </div>
+            <div v-if="hvGameLanguage.error" class="settings-game-folder-description settings-inline-error">
+              {{ hvGameLanguage.error }}
+            </div>
+          </div>
+        </SettingsItem>
       </div>
     </template>
 

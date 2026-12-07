@@ -15,7 +15,7 @@
 #           since NEW_BIN only accepts that key.
 # Env: NEXT_VERSION  NEXT_BIN's version (default 1.5.4-hv7);
 #      NEW_VERSION   NEW_BIN's version: if set, the header must show it;
-#      SCENARIOS     default "patch events proton cancel report ping update" (e.g. "update" for an old NEW_BIN);
+#      SCENARIOS     default "patch events proton cancel report ping lang update" (e.g. "update" for an old NEW_BIN);
 #      SHOTS         folder for screenshots of the character page;
 #      STYLE         launcher look: 1 classic (default), 3 PS4.
 #
@@ -67,6 +67,14 @@
 #           "Good" with a listener on the game port, "Cannot reach the game
 #           server" (refused) without; the report and mezeporta.log carry it
 #           (screenshots with SHOTS).
+#   lang:   (hv11) the game language question: no Japanese files, nothing
+#           asked or written; with the three stand-in files Start asks "Game
+#           language / ゲームの言語" and waits, 日本語 adds mhf.ini
+#           [LOCALIZATION] LANGUAGE=2 (other lines kept), writes
+#           hvmods-lang.dat "HVL1"+1 and turns the launcher Japanese, then
+#           starts; the next start asks nothing; Settings, Settings, Game
+#           language shows 日本語 and English writes 0 and "HVL1"+0
+#           (screenshots with SHOTS).
 #   update: a tampered download is refused with the file unchanged; the
 #           signed one replaces the binary and the launcher restarts into it
 #           in place (same PID); with NEW_VERSION hv8 or later, the new
@@ -79,7 +87,7 @@ NEW_BIN="$(realpath "$1")"
 NEXT_BIN="$(realpath "$2")"
 KEY="${TAURI_PRIVATE_KEY_PATH:-$HOME/.secrets/mezeporta-updater.key}"
 KEY_PASSWORD_FILE="${HV_KEY_PASSWORD_FILE:-$HOME/.secrets/mezeporta-updater.key.password}"
-NEXT_VERSION="${NEXT_VERSION:-1.5.4-hv7}" SCENARIOS="${SCENARIOS:-patch events proton cancel report ping update}"
+NEXT_VERSION="${NEXT_VERSION:-1.5.4-hv7}" SCENARIOS="${SCENARIOS:-patch events proton cancel report ping lang update}"
 export NEXT_VERSION
 [[ -z "${SHOTS:-}" ]] || { mkdir -p "$SHOTS"; export SHOTS="$(realpath "$SHOTS")"; }
 GP=${GP:-18480} AP=${AP:-18481} RP=${RP:-18482} DISPLAY_NUM=${DISPLAY_NUM:-97}
@@ -230,6 +238,11 @@ fi
 if [[ " $SCENARIOS " == *" ping "* ]]; then
 echo "== check connection"
 python3 -I "$HERE/e2e/drive.py" ping "$GAME" "$STATE" || { tail -n 40 "$WORK/driver.out" >&2; exit 1; }
+fi
+
+if [[ " $SCENARIOS " == *" lang "* ]]; then
+echo "== game language question"
+python3 -I "$HERE/e2e/drive.py" lang "$GAME" "$STATE" || { tail -n 40 "$WORK/driver.out" >&2; exit 1; }
 fi
 
 if [[ " $SCENARIOS " == *" update "* ]]; then

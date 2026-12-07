@@ -283,7 +283,7 @@ fn setting_entry(name: &str, value: Value) -> Option<SettingEntry> {
     }
 }
 
-fn find_ini_file(folder: &Path) -> PathBuf {
+pub(crate) fn find_ini_file(folder: &Path) -> PathBuf {
     let default = folder.join("mhf.ini");
     if default.exists() {
         return default;
@@ -299,7 +299,7 @@ fn find_ini_file(folder: &Path) -> PathBuf {
     default
 }
 
-fn ensure_ini_file(folder: &Path) -> PathBuf {
+pub(crate) fn ensure_ini_file(folder: &Path) -> PathBuf {
     let ini_path = find_ini_file(folder);
     if !ini_path.exists() {
         if let Some(parent) = ini_path.parent() {
@@ -327,7 +327,7 @@ fn ensure_ini_file(folder: &Path) -> PathBuf {
 }
 
 #[cfg(target_os = "windows")]
-fn write_profile_string(
+pub(crate) fn write_profile_string(
     section: &str,
     key: &str,
     value: &str,

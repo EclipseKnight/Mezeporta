@@ -106,6 +106,8 @@ export const RESET_PATCH_DIALOG = 6;
 export const RESET_PATCH_SUCCESS_DIALOG = 7;
 export const BAN_DIALOG = 8;
 export const LINUX_PREFIX_DIALOG = 9;
+// Hunsterverse (1.5.4-hv11): the game language question before the first start.
+export const GAME_LANGUAGE_DIALOG = 10;
 
 export const CHECKING_PATCHER = 0;
 export const DOWNLOADING_PATCHER = 1;

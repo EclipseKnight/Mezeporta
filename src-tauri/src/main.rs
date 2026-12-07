@@ -41,6 +41,7 @@ mod hv_dpi;
 mod hv_events;
 mod hv_folder;
 mod hv_ipc_guard;
+mod hv_lang;
 mod hv_log;
 mod hv_patch;
 mod hv_patch_cache;
@@ -5968,6 +5969,28 @@ async fn hv_problem_report(
     })
 }
 
+/// Hunsterverse (1.5.4-hv11): the game's language (hv_lang.rs) in the folder
+/// the game starts in: whether to ask before the start, and the setting.
+#[tauri::command]
+async fn hv_game_language(state: tauri::State<'_, TauriState>) -> Result<hv_lang::GameLanguage, String> {
+    let folder = state.state_sync.lock().await.effective_folder();
+    Ok(hv_lang::state(&folder))
+}
+
+/// Hunsterverse (1.5.4-hv11): the first-start question's answer or the
+/// setting: mhf.ini [LOCALIZATION] LANGUAGE and hvmods-lang.dat.
+#[tauri::command]
+async fn hv_set_game_language(
+    state: tauri::State<'_, TauriState>,
+    japanese: bool,
+) -> Result<hv_lang::GameLanguage, String> {
+    let folder = state.state_sync.lock().await.effective_folder();
+    hv_lang::set(&folder, japanese).map_err(|e| {
+        warn!("game language: {e}");
+        e
+    })
+}
+
 /// Hunsterverse (1.5.4-hv10): Settings, Advanced, "Check connection": TCP
 /// connect times from this PC to the selected server's ports (hv_ping.rs).
 #[tauri::command]
@@ -6474,6 +6497,8 @@ fn main() {
                     hv_live_events,
                     hv_problem_report,
                     hv_check_connection,
+                    hv_game_language,
+                    hv_set_game_language,
                     hv_open_log_folder,
                     hv_log_ui,
                     hv_last_game_exit,

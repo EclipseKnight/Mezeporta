@@ -18,6 +18,7 @@ this folder (including the Linux zip's `run-mezeporta.sh`, since hv6),
 | 1.5.4-hv8 (built 2026-11-24, Windows and Linux) | Includes hv7. The restart after "Update and restart" on Windows: "could not restart the launcher: The request is not supported. (os error 50)" and launchers that just closed. Up to hv7 the restart's spawn passed on the stale standard handles `FreeConsole` leaves behind; now those are cleared at start, the restart tries CreateProcess (no handles, no console), then ShellExecuteEx, then `explorer.exe`, watching each for an early end; the single-instance lock is released first; if nothing starts, a notice (not an error) says the update is installed and to open the launcher again. A new launcher whose predecessor (up to hv7) is still running after 20 s starts anyway instead of exiting as a "duplicate". The log says "started after an update from <version>" (Windows and Linux) and each restart attempt. "Restart after an update (hv8)", below |
 | 1.5.4-hv9 (built 2026-11-29, Windows and Linux, not published) | Includes hv8. A launcher window where every action said `TypeError: window.__TAURI_IPC__ is not a function` (no login, could not be closed; player report 2026-11-29). Now the page covers itself with a notice at once; the launcher reloads it once after 10 s, and after 25 s saves a problem report from Rust (no IPC needed), says what to do in a system message and closes on OK. Our wry copy logs (and retries once) when WebView2 refuses an initialization script, which upstream wry ignored; the log and the report show the WebView2 / WebKitGTK version. "Launcher page without IPC (hv9)", below |
 | 1.5.4-hv10 (built 2026-12-02, Windows and Linux) | Includes hv9. Settings, Advanced, **Check connection**: the player's ping to the selected server (TCP connect time to its launcher/sign port and game entrance port, 5 tries each, median and min/max, a short verdict: good < 80 ms, OK < 150 ms, high above; the account API as a third line), also when the server is down; the last result goes into the problem report. "Check connection (hv10)", below. Windows: started in another folder (a shortcut with an empty "Start in", an installer's finish page, another program), the launcher switches to its own folder when its settings (`Mezeporta\config.json`) or the game files are there, and logs the switch (`hv_folder.rs`) |
+| 1.5.4-hv11 (in progress, not built for release) | Includes hv10. **Game language** English / 日本語: before the first game start (no `[LOCALIZATION] LANGUAGE` in `mhf.ini` and no `hvmods-lang.dat`, the game's Japanese text files present) the launcher asks "Game language / ゲームの言語" and writes both files; Settings, Settings, **Game language** changes it later. "Game language (hv11)", below |
 
 ## Client patch choice (hv2)
 
@@ -772,6 +773,47 @@ report saved and the message (screenshot), OK closed the launcher (exit 0);
 the same build without the drop logged `launcher page ready` after about
 1 s and did nothing else. Not tried on Windows (no WebView2 here).
 
+## Game language (hv11, `hv_lang.rs`)
+
+The game picks its text files by `mhf.ini` `[LOCALIZATION] LANGUAGE`, which
+meze-butter reads at every start: 2 loads our patch's
+`dat/localize-dat/localize-jpn-{mhfpac,mhfinf,mhfdat}.bin`, no key or 0 the
+English files (hvmhfz_re `docs/language-toggle.md`). hvmods asks the same
+question in town and keeps the answer in `hvmods-lang.dat` (`HVL1` + 0
+English / 1 Japanese, `mod_lang.c`); the launcher writes that file too, so
+hvmods does not ask again.
+
+- **When it asks:** at Start (or a new character's start), before the
+  loading screen, when `mhf.ini` has no `LANGUAGE` key (any value counts,
+  section and key names without case), there is no valid `hvmods-lang.dat`,
+  and all three Japanese files are in the game folder. Without them Japanese
+  is never offered (the game would stop at "(4)Could not open the file"), so
+  nothing is asked and nothing written; the question comes once the patch
+  has brought them. The command-line start (`cli.rs`) never asks: hvmods asks
+  in town there.
+- **The question:** title "Game language / ゲームの言語", one line in each
+  language, buttons English and 日本語, in the launcher's dialog (classic and
+  PS4). Closing it (Esc) answers English, as in hvmods. Japanese also turns
+  the launcher's own locale to `jp`; English keeps the launcher's locale.
+- **The writes:** `LANGUAGE=2` (Japanese) or `0` (English) in the folder's
+  `mhf.ini` (the file the settings use, `settings::find_ini_file`): Windows
+  through `WritePrivateProfileStringW`; Linux by a line edit that keeps every
+  other byte (the key's line replaced, else added after the section's last
+  line, else `[LOCALIZATION]` added at the end, in the file's line ending).
+  Then `hvmods-lang.dat`. A failed write is logged and shown, and the game
+  starts with what `mhf.ini` says. `mezeporta.log`: `game language: Japanese
+  from the next start (... LANGUAGE=2, hvmods-lang.dat)`.
+- **The folder:** the launcher's effective folder (the server's game folder,
+  else the launcher's): the one whose `mhf.ini` the start reads and the
+  game's current folder on Windows and under Wine/Proton (hv10's start-folder
+  logic, `docs/language-toggle.md` 9.3), so hvmods' `.\mhf.ini` and
+  `hvmods-lang.dat` are the same files.
+- **Settings, Settings, Game language** (last row of the screen settings):
+  English / 日本語, the same two writes, "Applies from the next game start.";
+  greyed with "Japanese needs the game's Japanese text files: update the game
+  (Patch) first." while they are missing (still changeable back to English if
+  `mhf.ini` says Japanese).
+
 ## Check connection (hv10, `hv_ping.rs`)
 
 Owner's request (2026-11-30): players want to test their ping to the
@@ -947,6 +989,23 @@ launcher updates; launchers already updated stay on it until a newer release.
   "refused ... (0/2 answered)", about 1 s; Save report then has the
   `Connection check` lines and `mezeporta.log` the check. Screenshots with
   `SHOTS` (`settings-check-connection-good.png`, `-down.png`).
+- hv11, in the same `hv` tests (`hv_lang`): reading `[LOCALIZATION]
+  LANGUAGE` (names without case, only in its section, comments not keys),
+  GetPrivateProfileInt's number reading, the line edit (key replaced, key
+  added to its section, section added at the end, no final newline, LF and
+  CRLF files, Shift-JIS bytes kept), `hvmods-lang.dat` as hvmods reads it,
+  when to ask (no Japanese files or two of three: never; a key or an answer:
+  not again; a broken answer file: asked), and both writes (Japanese refused
+  without its files, English without them, `mhf.ini` created when missing).
+  `node --test`: `src/hvGameLanguage.js` (when to ask, the setting's value
+  and when it can change, the launcher locale after the answer).
+- `test-e2e.sh` scenario `lang` (hv11): no Japanese files: Start asks
+  nothing and writes nothing; with three stand-in files Start shows the
+  question and the game waits; 日本語 adds `[LOCALIZATION]` `LANGUAGE=2` to
+  `mhf.ini` (every other line kept), writes `HVL1`+1 and the launcher locale
+  `jp`, and the game starts; the next start asks nothing; Settings, Game
+  language shows 日本語 and English writes 0 and `HVL1`+0. Screenshot of the
+  question with `SHOTS` (`game-language-question.png`).
 - `test-e2e.sh` scenario `report` (hv6), after `proton` and `cancel` started
   the game: `game.log` has the stand-in Proton's start and exit code 0;
   Settings, Advanced, Save report writes the report (system, settings, the
