@@ -395,7 +395,7 @@ fn build_cli_launch_config(
         user_name: args.username.clone(),
         user_password: args.password.clone(),
         user_rights: auth_resp.user.rights,
-        server_host: args.server_host.clone(),
+        server_host: crate::hv_host::game_host(&args.server_host),
         server_port: args.game_port as u32,
         entrance_count: auth_resp.entrance_count,
         current_ts: auth_resp.current_ts,

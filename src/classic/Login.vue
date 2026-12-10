@@ -10,6 +10,7 @@ import {
   doLogin,
   doRegister,
   dialogEditEndpoint,
+  dialogEditCurrentEndpoint,
   dialogAddEndpoint,
   classicButtonUrl,
   classicAddServerButtonUrl,
@@ -250,7 +251,12 @@ async function chooseEndpoint(endpoint) {
 }
 
 // edit/add endpoints
-function editEndpoint(i, remote) { playSelect(); dialogEditEndpoint(i, remote); }
+// Hunsterverse (1.5.4-hv11): the entry itself, not its place in the picker
+// (the picker leaves the selected server out, so the places differ).
+function editEndpoint(endpoint, remote) { playSelect(); dialogEditEndpoint(endpoint, remote); }
+// The gear beside "Server Selection": edit the selected server.
+const canEditCurrentEndpoint = computed(() => !isOfflineMode.value && endpointHasGear(store.currentEndpoint));
+function editCurrentEndpoint() { playSelect(); dialogEditCurrentEndpoint(); }
 function addEndpoint()           { playSelect(); dialogAddEndpoint(); }
 
 let unbinds = [];
@@ -430,7 +436,7 @@ onBeforeUnmount(() => {
                       :data-controller-down="nextServerGearNode(true, i)"
                       :data-controller-left="serverMainNode(true, i)"
                       @mouseenter="forceRepaint($event.currentTarget)"
-                      @click="editEndpoint(i, true)"
+                      @click="editEndpoint(endpoint, true)"
                     >
                       <GearIcon />
                     </button>
@@ -468,7 +474,7 @@ onBeforeUnmount(() => {
                       :data-controller-down="nextServerGearNode(false, i)"
                       :data-controller-left="serverMainNode(false, i)"
                       @mouseenter="forceRepaint($event.currentTarget)"
-                      @click="editEndpoint(i, false)"
+                      @click="editEndpoint(endpoint, false)"
                     >
                       <GearIcon />
                     </button>
@@ -531,7 +537,22 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="flex flex-col">
-      <label>{{ $t("server-select-label") }}</label>
+      <div class="server-select-label-row">
+        <label>{{ $t("server-select-label") }}</label>
+        <button
+          v-if="canEditCurrentEndpoint"
+          type="button"
+          class="server-edit-current"
+          data-hv-edit-current-server="true"
+          data-controller-node="server-edit-current"
+          data-controller-down="server"
+          :disabled="store.authLoading"
+          :title="$t('hv-server-edit-current-tooltip')"
+          @click="editCurrentEndpoint"
+        >
+          <GearIcon /> <span>{{ $t("hv-server-edit-current") }}</span>
+        </button>
+      </div>
       <div
         ref="serverWrap"
         class="h-[50x] min-w-[250px] z-[1]"
@@ -594,7 +615,7 @@ onBeforeUnmount(() => {
                   :data-controller-down="nextServerGearNode(true, i)"
                   :data-controller-left="serverMainNode(true, i)"
                   @mouseenter="forceRepaint($event.currentTarget)"
-                  @click="editEndpoint(i, true)"
+                  @click="editEndpoint(endpoint, true)"
                 >
                   <GearIcon />
                 </button>
@@ -632,7 +653,7 @@ onBeforeUnmount(() => {
                   :data-controller-down="nextServerGearNode(false, i)"
                   :data-controller-left="serverMainNode(false, i)"
                   @mouseenter="forceRepaint($event.currentTarget)"
-                  @click="editEndpoint(i, false)"
+                  @click="editEndpoint(endpoint, false)"
                 >
                   <GearIcon />
                 </button>
@@ -756,5 +777,37 @@ onBeforeUnmount(() => {
   outline: none !important;
   box-shadow: none !important;
   border-color: transparent !important;
+}
+
+/* Hunsterverse (1.5.4-hv11): "Edit" beside Server Selection */
+.server-select-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.server-edit-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 18px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 3px;
+  color: inherit;
+  cursor: pointer;
+}
+.server-edit-current:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.server-edit-current.controller-nav-focused,
+.server-edit-current:hover:not(:disabled),
+.server-edit-current:focus-visible:not(:disabled) {
+  color: var(--controller-focus-color);
+  background: rgba(255, 255, 255, 0.16);
+  outline: none;
 }
 </style>

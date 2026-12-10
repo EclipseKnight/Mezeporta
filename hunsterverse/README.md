@@ -18,7 +18,7 @@ this folder (including the Linux zip's `run-mezeporta.sh`, since hv6),
 | 1.5.4-hv8 (built 2026-11-24, Windows and Linux) | Includes hv7. The restart after "Update and restart" on Windows: "could not restart the launcher: The request is not supported. (os error 50)" and launchers that just closed. Up to hv7 the restart's spawn passed on the stale standard handles `FreeConsole` leaves behind; now those are cleared at start, the restart tries CreateProcess (no handles, no console), then ShellExecuteEx, then `explorer.exe`, watching each for an early end; the single-instance lock is released first; if nothing starts, a notice (not an error) says the update is installed and to open the launcher again. A new launcher whose predecessor (up to hv7) is still running after 20 s starts anyway instead of exiting as a "duplicate". The log says "started after an update from <version>" (Windows and Linux) and each restart attempt. "Restart after an update (hv8)", below |
 | 1.5.4-hv9 (built 2026-11-29, Windows and Linux, not published) | Includes hv8. A launcher window where every action said `TypeError: window.__TAURI_IPC__ is not a function` (no login, could not be closed; player report 2026-11-29). Now the page covers itself with a notice at once; the launcher reloads it once after 10 s, and after 25 s saves a problem report from Rust (no IPC needed), says what to do in a system message and closes on OK. Our wry copy logs (and retries once) when WebView2 refuses an initialization script, which upstream wry ignored; the log and the report show the WebView2 / WebKitGTK version. "Launcher page without IPC (hv9)", below |
 | 1.5.4-hv10 (built 2026-12-02, Windows and Linux) | Includes hv9. Settings, Advanced, **Check connection**: the player's ping to the selected server (TCP connect time to its launcher/sign port and game entrance port, 5 tries each, median and min/max, a short verdict: good < 80 ms, OK < 150 ms, high above; the account API as a third line), also when the server is down; the last result goes into the problem report. "Check connection (hv10)", below. Windows: started in another folder (a shortcut with an empty "Start in", an installer's finish page, another program), the launcher switches to its own folder when its settings (`Mezeporta\config.json`) or the game files are there, and logs the switch (`hv_folder.rs`) |
-| 1.5.4-hv11 (in progress, not built for release) | Includes hv10. **Game language** English / 日本語: before the first game start (no `[LOCALIZATION] LANGUAGE` in `mhf.ini` and no `hvmods-lang.dat`, the game's Japanese text files present) the launcher asks "Game language / ゲームの言語" and writes both files; Settings, Settings, **Game language** changes it later. "Game language (hv11)", below |
+| 1.5.4-hv11 (in progress, not built for release) | Includes hv10. **Game language** English / 日本語: before the first game start (no `[LOCALIZATION] LANGUAGE` in `mhf.ini` and no `hvmods-lang.dat`, the game's Japanese text files present) the launcher asks "Game language / ゲームの言語" and writes both files; Settings, Settings, **Game language** changes it later. "Game language (hv11)", below. **Server list**: the Add / Edit server dialog readable in both looks (labels, hints, messages on a dark panel), Edit beside Server Selection, Remove with a question, Restore defaults for the Hunsterverse entry (`frontier-server.hunsterverse.net`), the API/SignV1 switch only for that server, host names end to end. "Server list (hv11)", below |
 
 ## Client patch choice (hv2)
 
@@ -814,6 +814,93 @@ hvmods does not ask again.
   (Patch) first." while they are missing (still changeable back to English if
   `mhf.ini` says Japanese).
 
+## Server list (hv11, `src/hvServers.js`)
+
+Owner's report (2026-12-10): "launcher is a bit busted for adding servers
+and there is no way to edit existing either" (hv10, classic look: the Add
+server dialog's labels had the parchment's colour, the toggle had no label).
+
+What was wrong in upstream's dialog (both looks, `Launcher.vue`):
+- the labels, the title and the error line were drawn straight on the
+  dialog art (light text on Hunsterverse's parchment); every other dialog
+  has the dark `launcher-dialog-info-panel`;
+- the gear in the server picker passed the entry's place in the *filtered*
+  picker (which leaves the selected server out) as its place in the list, so
+  it often opened another server; the selected server could not be edited;
+- Delete removed at once, without a question;
+- the API/SignV1 switch also set the launcher-wide Server Mode (Settings) at
+  once, even on Cancel: every "api" server (Hunsterverse too) then signed in
+  with SignV1 (the installer works around it, `merge-config`);
+- an empty launcher port was saved as 8080 also for SignV1 servers (login
+  uses 53312 when it is empty, `main.rs`);
+- renaming the selected server made the backend fall back to Offline-Mode.
+
+hv11:
+- **The dialog** sits on the dark panel. Boxes: Name, **Address (IP or host
+  name)**, Launcher Port (placeholder 8080, or 53312 when SignV1), Game Port
+  (53310). "Sign-in: API / SignV1" with a line under it that says what the
+  mode does (API: through the server's launcher service, patches and news;
+  SignV1: straight to the game's sign server, no patches or news) and a
+  tooltip. Messages show on the panel, in English and Japanese, before
+  anything is saved (`serverEntryProblem`): no name, a name already used, no
+  address, an address with spaces or other characters, a port in the
+  address ("put it in the Launcher port box"), a path after it, ports not
+  1-65535. Empty ports get the defaults of the mode (`cleanServerEntry`).
+- **Edit**: a small "Edit" button with a gear beside Server Selection edits
+  the selected server; the picker's gears edit the others (found by name).
+  An edited selected server stays selected (also when renamed); a new one
+  is selected. Renaming a server forgets its remembered login (logins are
+  kept per server name, `user.rs`).
+- **Remove** asks "Remove "<name>" from your server list? Your game files
+  stay." (No, keep it / Yes, remove). Removing the selected server selects
+  the first one left (backend rule).
+- **The Hunsterverse entry** (local entry named `Hunsterverse`, as the
+  installers write it): address, ports and mode can be edited; the name is
+  fixed and it has no Remove, because the installer and its repair find it by
+  that name (a renamed or removed one comes back as a second entry at the
+  next repair) and the remembered login is kept per name. **Restore
+  defaults** fills `frontier-server.hunsterverse.net`, 8080, 53310, API
+  (saved with Save, like any edit).
+- **Saved format** unchanged (`Endpoint`, `endpoint.rs`): lists saved by
+  older launchers and by the installers load as they are, no migration. A
+  saved Hunsterverse entry on the IP is not changed: it keeps working (see
+  the table), and a player gets the host name with Restore defaults (or the
+  installer, once its pin changes).
+
+### Host names (frontier-server.hunsterverse.net)
+
+The owner made `frontier-server.hunsterverse.net` -> 129.213.54.221 (A
+record, Cloudflare, DNS only). Checked 2026-12-10 by reading the code and,
+from mhfz-dev, plain GETs and TCP connects to the live server (no login):
+
+| Step | Host name | Evidence |
+|---|---|---|
+| DNS | yes | `getent hosts`, `dig`: 129.213.54.221 |
+| Launcher HTTP (API mode, port 8080) | yes | `endpoint.rs` `host()`/`base_url()` keep the name, reqwest resolves it; live `/launcher`, `/v2/version`, `/check` answer the same for the IP and the name (Erupe ignores the Host header) |
+| Patch downloads | yes | live `patchServer` is empty, so the entry's own URL (with the name) is used (`main.rs` `patcher_base_url`) |
+| Hunsterverse features (patch choice, account API line in Check connection) | **no before hv11**, yes now | `hv_patch.rs` `HUNSTERVERSE_HOSTS` held only the IP; hv11 adds the name |
+| Sign-in, SignV1 mode | yes | `sign_server.rs` `TcpStream::connect("host:port")` resolves names |
+| What the launcher hands the game | the name before hv11; an IPv4 now | `server_host` from the entry (`main.rs`, `cli.rs`) goes into the game's start data as `host:port` (meze-butter layouts); no `mhf.ini`, command line or hosts file carries it. hv11 resolves it first (`hv_host.rs`) |
+| The game's entrance connection | unknown, so not relied on | hvmhfz_re `docs/launcher-client.md`: the old sign-in tries `inet_addr`, then the name; nothing documents the entrance connect (would take Ghidra on its imports, or a client run with the name). `hv_host::game_host` gives the game an IPv4 address (the name only if it does not resolve) |
+| Channel addresses | no DNS involved | Erupe writes 4-byte IPs (`entranceserver/make_resp.go`, `net.ParseIP(...).To4()`): `Entrance.Entries[].IP` must stay an IP (live: 129.213.54.221) |
+| Erupe `Host` (sign answer) | yes | `main.go` resolves a name at start; live value is the IP |
+
+Costs of the name: the per-server folders are keyed by `host_port`
+(`Mezeporta/Servers/`, `PatchCache/`), so an entry switched from the IP to
+the name starts with an empty installed record and patch cache: the next
+login checks the patch list again and downloads what differs from the game
+folder, once. If DNS fails, login fails (as an unreachable IP would);
+the IP stays a valid address to type in.
+
+**Installer (not changed here, `hvmhfz_ops/player-installer`)**: to move
+players to the name it would set `SERVER_HOST='frontier-server.hunsterverse.net'`
+(Linux `install-hunsterverse.sh`, and the same value in
+`windows/install-hunsterverse.ps1` and `tests/lib.sh`); `merge-config`
+already repairs the entry by name, so a re-run rewrites the old IP entry's
+`url` (the cache cost above, once); the launcher pin moves to hv11 (needed
+first: hv10 launchers lose the patch choice with the name);
+`INSTALLER.md` step 4 says the host name.
+
 ## Check connection (hv10, `hv_ping.rs`)
 
 Owner's request (2026-11-30): players want to test their ping to the
@@ -1006,6 +1093,23 @@ launcher updates; launchers already updated stay on it until a newer release.
   `jp`, and the game starts; the next start asks nothing; Settings, Game
   language shows 日本語 and English writes 0 and `HVL1`+0. Screenshot of the
   question with `SHOTS` (`game-language-question.png`).
+- hv11 server list, `node --test`: `src/hvServers.js` (ports, addresses
+  with the message for each mistake, the checks before saving, the saved
+  entry and the defaults of each mode, add/edit/rename/remove by name, the
+  Hunsterverse entry and Restore defaults, entries saved before hv11 saved
+  unchanged). In the `hv` tests: `hv_host` (IPs pass through, a name becomes
+  its IPv4 address, an unknown name is kept) and `hv_patch` (the host name
+  counts as Hunsterverse).
+- `test-e2e.sh` scenario `servers` (hv11), in the classic and the PS4 look:
+  Edit beside Server Selection opens Hunsterverse (light labels on the dark
+  panel, checked by colour; name fixed, Restore defaults fills the host
+  name, Cancel saves nothing); Add shows each message; the switch shows the
+  SignV1 hint and port 53312 and leaves Settings' Server Mode as it was; a
+  server is added and selected, renamed with a new game port (stays
+  selected), edited from the picker's gear while another server is selected
+  (the right entry), and removed after the question (No keeps it). After a
+  restart the list loads, with an entry saved without `serverMode`.
+  Screenshots with `SHOTS` (`servers-{classic,ps4}-*.png`).
 - `test-e2e.sh` scenario `report` (hv6), after `proton` and `cancel` started
   the game: `game.log` has the stand-in Proton's start and exit code 0;
   Settings, Advanced, Save report writes the report (system, settings, the

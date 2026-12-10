@@ -40,6 +40,7 @@ mod hv_crash;
 mod hv_dpi;
 mod hv_events;
 mod hv_folder;
+mod hv_host;
 mod hv_ipc_guard;
 mod hv_lang;
 mod hv_log;
@@ -3161,7 +3162,7 @@ fn build_launch_bundle(
         user_password: password,
         user_rights: auth_resp.user.rights,
         friends: auth_resp.friends.iter().map(Into::into).collect(),
-        server_host: state_sync.current_endpoint.host(),
+        server_host: hv_host::game_host(&state_sync.current_endpoint.host()),
         server_port: state_sync.current_endpoint.game_port.unwrap_or(53310) as u32,
         entrance_count: auth_resp.entrance_count,
         current_ts: auth_resp.current_ts,
@@ -6573,7 +6574,7 @@ fn main() {
                             user_password: password,
                             user_rights: auth_resp.user.rights,
                             friends: auth_resp.friends.iter().map(Into::into).collect(),
-                            server_host: state_sync.current_endpoint.host(),
+                            server_host: hv_host::game_host(&state_sync.current_endpoint.host()),
                             server_port: state_sync.current_endpoint.game_port.unwrap_or(53310)
                                 as u32,
                             entrance_count: auth_resp.entrance_count,

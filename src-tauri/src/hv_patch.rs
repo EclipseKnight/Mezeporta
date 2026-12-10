@@ -23,8 +23,10 @@ use std::{fs, path::Path};
 
 /// The REST API the website uses (js/account-patch-channel.js).
 pub const HUNSTERVERSE_API: &str = "https://api.hvmhfz.eclipseforge.xyz";
-/// Hosts of the Hunsterverse game server, as the installers set it up.
-pub const HUNSTERVERSE_HOSTS: &[&str] = &["129.213.54.221"];
+/// Hosts of the Hunsterverse game server: the host name (DNS since 2026-12,
+/// the default from hv11, `src/hvServers.js`) and the IP the installers wrote
+/// before it.
+pub const HUNSTERVERSE_HOSTS: &[&str] = &["frontier-server.hunsterverse.net", "129.213.54.221"];
 /// Test override: an API base URL used for every server.
 pub const ACCOUNT_API_ENV: &str = "MEZEPORTA_HV_ACCOUNT_API";
 
@@ -317,6 +319,14 @@ mod tests {
             return; // overridden in this environment
         }
         assert_eq!(account_api_for("129.213.54.221").as_deref(), Some(HUNSTERVERSE_API));
+        assert_eq!(
+            account_api_for("frontier-server.hunsterverse.net").as_deref(),
+            Some(HUNSTERVERSE_API)
+        );
+        assert_eq!(
+            account_api_for(" Frontier-Server.Hunsterverse.NET ").as_deref(),
+            Some(HUNSTERVERSE_API)
+        );
         assert_eq!(account_api_for("example.org"), None);
     }
 

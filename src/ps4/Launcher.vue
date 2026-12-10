@@ -48,6 +48,11 @@ import {
   closeDialog,
   dismissRecentLog,
   dialogRemoveEndpoint,
+  dialogAskRemoveEndpoint,
+  dialogCancelRemoveEndpoint,
+  dialogRestoreHunsterverseDefaults,
+  editEndpointIsHunsterverse,
+  editEndpointLauncherPortPlaceholder,
   dialogSaveEndpoint,
   dialogDeleteCharacterConfirm,
   recentLog,
@@ -68,7 +73,6 @@ import {
   patcherLog,
   effectiveBanners,
   currentSavedataVersionToken,
-  setLauncherPrefs,
 } from "../store";
 
 import {
@@ -1882,7 +1886,10 @@ function dialogToggleServerMode() {
   const isSignV1 = storeMut.editEndpoint.serverMode === "signv1";
   const next = isSignV1 ? "api" : "signv1";
   storeMut.editEndpoint.serverMode = next;
-  setLauncherPrefs({ serverMode: next });
+  // Hunsterverse (1.5.4-hv11): only this server's mode. Before hv11 the
+  // toggle also set the launcher-wide Server Mode (Settings), at once and
+  // even on Cancel, which moved every "api" server (Hunsterverse too) to
+  // SignV1.
 }
 
 function syncServerDialogNameDownNode(key) {
@@ -2467,7 +2474,9 @@ watch(
         :class="
           store.dialogKind === DELETE_DIALOG
             ? 'w-[560px] h-[320px] pt-[90px]'
-            : 'w-[700px] h-[400px] pt-[112px]'
+            : store.dialogKind === SERVERS_DIALOG
+              ? 'w-[700px] h-[400px] pt-[100px]'
+              : 'w-[700px] h-[400px] pt-[112px]'
         "
       >
         <div
@@ -2592,10 +2601,46 @@ watch(
           <div class="text-center px-2">{{ store.dialogMessage }}</div>
         </template>
         </div>
-        <template
+        <!-- Hunsterverse (1.5.4-hv11): the server dialog sits on the same dark
+             panel as the other dialogs, so its labels, hints and messages can
+             be read on the parchment; each box says what goes in; Remove asks
+             first; the Hunsterverse entry keeps its name and can be restored
+             (src/hvServers.js, store.js dialogSaveEndpoint). -->
+        <div
           v-if="store.dialogKind === SERVERS_DIALOG && storeMut.editEndpoint"
+          class="launcher-dialog-info-panel hv-server-dialog"
+          data-hv-server-dialog="true"
         >
-          <div class="text-xl">
+          <template v-if="store.editEndpointConfirmRemove">
+            <div class="text-xl">{{ $t("hv-server-remove-title") }}</div>
+            <div class="text-center" data-hv-server-remove-question="true">
+              {{ $t("hv-server-remove-question", { name: storeMut.editEndpoint.name }) }}
+            </div>
+            <div class="flex gap-3 mt-2">
+              <button
+                class="box-text box-lg box-btn"
+                data-hv-server-remove-keep="true"
+                @mouseenter="playHover()"
+                @click.prevent="playSelect(); dialogCancelRemoveEndpoint()"
+              >
+                {{ $t("hv-server-remove-keep") }}
+              </button>
+              <button
+                class="box-text box-lg box-btn"
+                data-hv-server-remove-confirm="true"
+                :disabled="store.dialogLoading"
+                @mouseenter="playHover()"
+                @click.prevent="playConfirm(); dialogRemoveEndpoint()"
+              >
+                {{ $t("hv-server-remove-yes") }}
+              </button>
+            </div>
+            <div v-if="store.dialogError" class="warning hv-server-error" role="alert">
+              {{ store.dialogError }}
+            </div>
+          </template>
+          <template v-else>
+          <div class="text-xl" data-hv-server-dialog-title="true">
             <span v-if="store.editEndpointNew">
               {{ $t("server-add-dialog-label") }}
             </span>
@@ -2603,14 +2648,16 @@ watch(
               {{ $t("server-edit-label") }}
             </span>
           </div>
-          <div class="grid grid-cols-7 gap-x-2 items-end gap-y-0.5 px-[100px]">
-            <label for="server-name" class="col-span-7">
+          <div class="hv-server-grid grid grid-cols-7 gap-x-2 items-end gap-y-0.5">
+            <label for="hv-server-name" class="hv-server-label col-span-7">
               {{ $t("server-name-label") }}
+              <span v-if="editEndpointIsHunsterverse()" class="hv-server-note">{{ $t("hv-server-name-fixed") }}</span>
             </label>
             <input
+              id="hv-server-name"
               v-model="storeMut.editEndpoint.name"
               type="text"
-              class="box-text w-full col-span-5 text-white"
+              class="box-text w-full text-white"
               spellcheck="false"
               ref="srvNameEl"
               :data-controller-node="store.editEndpointNew ? 'server-dialog-name' : null"
@@ -2620,37 +2667,50 @@ watch(
                 (store.editEndpointNew || storeMut.editEndpoint.isRemote
                   ? 'col-span-7'
                   : 'col-span-5') +
-                (storeMut.editEndpoint.isRemote ? ' disabled' : '')
+                (storeMut.editEndpoint.isRemote || editEndpointIsHunsterverse() ? ' disabled' : '')
               "
-              :disabled="storeMut.editEndpoint.isRemote"
+              :disabled="storeMut.editEndpoint.isRemote || editEndpointIsHunsterverse()"
               @focus="onSrvFocus('name')"
               @blur="onSrvBlur('name')"
               @controller-nav-focus="onSrvControllerNavFocus('name')"
               @keydown="srvTypeSfx"
             />
             <button
-              v-if="!store.editEndpointNew && !storeMut.editEndpoint.isRemote"
-              class="box-text box-btn col-span-2"
+              v-if="editEndpointIsHunsterverse()"
+              class="box-text box-btn col-span-2 hv-server-side-button"
+              data-hv-server-restore="true"
+              :title="$t('hv-server-restore-tooltip')"
               @mouseenter="playHover()"
-              @click.prevent="playSelect(); dialogRemoveEndpoint()"
+              @click.prevent="playSelect(); dialogRestoreHunsterverseDefaults()"
             >
-              X {{ $t("delete-button") }}
+              {{ $t("hv-server-restore-button") }}
             </button>
-            <label for="server-host" class="col-span-3">{{
-              $t("server-host-label")
+            <button
+              v-else-if="!store.editEndpointNew && !storeMut.editEndpoint.isRemote"
+              class="box-text box-btn col-span-2 hv-server-side-button"
+              data-hv-server-remove="true"
+              @mouseenter="playHover()"
+              @click.prevent="playSelect(); dialogAskRemoveEndpoint()"
+            >
+              {{ $t("hv-server-remove-button") }}
+            </button>
+            <label for="hv-server-address" class="hv-server-label col-span-3">{{
+              $t("hv-server-address-label")
             }}</label>
-            <label class="text-[14px] leading-tight news-default col-span-2">{{
+            <label for="hv-server-launcher-port" class="hv-server-label col-span-2">{{
               $t("server-launcher-port-label")
             }}</label>
-            <label class="text-[14px] leading-tight news-default col-span-2">{{
+            <label for="hv-server-game-port" class="hv-server-label col-span-2">{{
               $t("server-game-port-label")
             }}</label>
             <input
+              id="hv-server-address"
               v-model="storeMut.editEndpoint.url"
               type="text"
               spellcheck="false"
               class="box-text w-full col-span-3 text-white"
               ref="srvUrlEl"
+              :placeholder="$t('hv-server-address-placeholder')"
               :data-controller-node="store.editEndpointNew ? 'server-dialog-host' : null"
               :data-controller-up="store.editEndpointNew ? 'server-dialog-name' : null"
               :data-controller-right="store.editEndpointNew ? 'server-dialog-launcher-port' : null"
@@ -2664,12 +2724,14 @@ watch(
               @keydown="srvTypeSfx"
             />
             <input
-              v-model.number="storeMut.editEndpoint.launcherPort"
+              id="hv-server-launcher-port"
+              v-model="storeMut.editEndpoint.launcherPort"
               type="text"
+              inputmode="numeric"
               class="box-text col-span-2 text-white"
               spellcheck="false"
               ref="srvLportEl"
-              placeholder="8080"
+              :placeholder="editEndpointLauncherPortPlaceholder()"
               :data-controller-node="store.editEndpointNew ? 'server-dialog-launcher-port' : null"
               :data-controller-up="store.editEndpointNew ? 'server-dialog-name' : null"
               :data-controller-left="store.editEndpointNew ? 'server-dialog-host' : null"
@@ -2684,8 +2746,10 @@ watch(
               @keydown="srvTypeSfx"
             />
             <input
-              v-model.number="storeMut.editEndpoint.gamePort"
+              id="hv-server-game-port"
+              v-model="storeMut.editEndpoint.gamePort"
               type="text"
+              inputmode="numeric"
               class="box-text col-span-2 text-white"
               spellcheck="false"
               ref="srvGportEl"
@@ -2702,17 +2766,29 @@ watch(
               @controller-nav-focus="onSrvControllerNavFocus('gport')"
               @keydown="srvTypeSfx"
             />
-            <div class="col-span-7 flex items-center justify-center gap-3 mt-1">
-              <span class="text-[14px] leading-tight news-default">{{ $t('api-label', 'API') }}</span>
-              <label class="relative inline-flex items-center cursor-pointer" @click.stop.prevent="playSelect(); dialogToggleServerMode()">
+            <div
+              class="col-span-7 flex items-center justify-center gap-3 mt-1"
+              data-hv-server-mode="true"
+              :title="$t('hv-server-mode-tooltip')"
+            >
+              <span class="hv-server-label">{{ $t("hv-server-mode-label") }}</span>
+              <span class="text-[14px] leading-tight">{{ $t('api-label', 'API') }}</span>
+              <label class="relative inline-flex items-center cursor-pointer" data-hv-server-mode-toggle="true" @click.stop.prevent="storeMut.editEndpoint.isRemote ? null : (playSelect(), dialogToggleServerMode())">
                 <input type="checkbox" class="sr-only peer" :checked="storeMut.editEndpoint.serverMode === 'signv1'" :disabled="storeMut.editEndpoint.isRemote" />
                 <div class="w-12 h-7 rounded-full bg-black/50 border transition-colors" :style="{ borderColor: 'var(--controller-active-color)' }"></div>
                 <div class="absolute left-[3px] top-[3px] w-5 h-5 rounded-full bg-[#f5f5f5] shadow transition-transform transition-colors peer-checked:translate-x-5" :style="storeMut.editEndpoint.serverMode === 'signv1' ? { backgroundColor: 'var(--controller-active-color)' } : null"></div>
               </label>
-              <span class="text-[14px] leading-tight news-default">{{ $t('signv1-label', 'SignV1') }}</span>
+              <span class="text-[14px] leading-tight">{{ $t('signv1-label', 'SignV1') }}</span>
+            </div>
+            <div class="col-span-7 hv-server-hint" data-hv-server-mode-hint="true">
+              {{ storeMut.editEndpoint.serverMode === 'signv1' ? $t("hv-server-mode-signv1-hint") : $t("hv-server-mode-api-hint") }}
             </div>
           </div>
-        </template>
+          <div v-if="store.dialogError" class="warning hv-server-error" role="alert" data-hv-server-error="true">
+            {{ store.dialogError }}
+          </div>
+          </template>
+        </div>
         <div class="grow"></div>
         <div
           v-if="store.dialogKind === EXTERNAL_LINK_DIALOG"
@@ -2775,7 +2851,7 @@ watch(
           </button>
         </div>
         <div
-          v-else
+          v-else-if="!(store.dialogKind === SERVERS_DIALOG && store.editEndpointConfirmRemove)"
           class="flex m-4 news-default items-center gap-3"
           :class="((store.dialogKind === RESET_PATCH_DIALOG && store.resetPatchCompleted) || (store.dialogKind === LINUX_PREFIX_DIALOG && store.linuxPrefixInstallCompleted) || store.dialogKind === BAN_DIALOG) ? 'justify-center' : 'justify-between'"
         >
@@ -2795,7 +2871,7 @@ watch(
             </button>
           </form>
           <div class="warning">
-            {{ store.dialogError }}
+            {{ store.dialogKind === SERVERS_DIALOG ? "" : store.dialogError }}
           </div>
           <form method="dialog">
             <button

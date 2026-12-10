@@ -1,0 +1,5 @@
+New: the game language (English / 日本語) is asked before the first start and can be changed in Settings.
+New: edit or remove your saved servers (the Edit button beside Server Selection, or the gear in the server list); Remove asks first. The Hunsterverse entry can be put back to its defaults.
+Fixed: the Add / Edit server dialog is readable in both looks, says what goes in each box, and explains what is wrong before saving.
+Fixed: the dialog's API / SignV1 switch now changes only that server, not every server.
+Server addresses can be host names (frontier-server.hunsterverse.net); everything else from hv10 is unchanged.

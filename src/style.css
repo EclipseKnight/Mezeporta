@@ -766,6 +766,54 @@ html, body {
   margin: 0;
 }
 
+/* Hunsterverse (1.5.4-hv11): the Add / Edit server dialog on the dark panel
+   (its labels were the parchment's colour before). */
+.launcher-dialog-info-panel.hv-server-dialog {
+  width: 540px;
+  max-width: 540px;
+  padding: 6px 20px 8px;
+  gap: 2px;
+  text-align: left;
+  /* the dialog has a fixed height: shrunk, the panel's centred content
+     spilled over its edges */
+  flex-shrink: 0;
+}
+.hv-server-dialog .hv-server-grid {
+  width: 100%;
+}
+.hv-server-dialog .hv-server-label {
+  font-size: 14px;
+  line-height: 1.25;
+  color: #f3eee3;
+}
+.hv-server-dialog .hv-server-note,
+.hv-server-dialog .hv-server-hint {
+  font-size: 12px;
+  line-height: 1.25;
+  color: #c9c0ad;
+}
+.hv-server-dialog .hv-server-note {
+  margin-left: 6px;
+}
+.hv-server-dialog .hv-server-hint {
+  text-align: center;
+}
+.hv-server-dialog .hv-server-side-button {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hv-server-dialog .hv-server-error {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.25;
+  text-align: center;
+}
+.hv-server-dialog input::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+
 .restore-felyne-complete {
   display: flex;
   justify-content: center;

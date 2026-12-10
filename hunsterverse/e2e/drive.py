@@ -49,6 +49,11 @@ SCENARIO:
            cannot be reached (refused) and gives up after 2 tries; Save
            report then carries the "Connection check" lines; mezeporta.log
            has the check. Screenshots with SHOTS
+  servers  (hv11) the server dialog in both looks: readable labels, a
+           message for each mistake, the API/SignV1 switch only for that
+           server, add, edit (selected server and from the picker's gear),
+           Remove with its question, Restore defaults for Hunsterverse, and
+           the saved list after a restart (screenshots with SHOTS)
   update   the update bar: a tampered download is refused, then the signed one
            is installed and the launcher restarts into it
 Prints "ok ..." per check; exits 1 at the first failure.
@@ -1220,6 +1225,288 @@ def scenario_update(game, state):
         s.close()
 
 
+# --- hv11: the server list's Add / Edit / Remove dialog ----------------------
+
+SERVER_DIALOG_OPEN = "return !!document.querySelector('[data-hv-server-dialog]');"
+SERVER_DIALOG_CLOSED = "return !document.querySelector('[data-hv-server-dialog]');"
+# Readable on the parchment: light labels on the dark panel (hv10's labels had
+# the parchment's own colour).
+SERVER_DIALOG_READABLE = """
+const panel = document.querySelector('[data-hv-server-dialog]');
+const label = panel && panel.querySelector('.hv-server-label');
+if (!panel || !label) return null;
+const rgb = (t) => (t.match(/[\\d.]+/g) || []).map(Number);
+const [r, g, b] = rgb(getComputedStyle(label).color);
+const bg = rgb(getComputedStyle(panel).backgroundColor);
+const alpha = bg.length > 3 ? bg[3] : 1;
+const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+const bgLum = (0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2]) / 255;
+return {lum, bgLum, alpha, labels: [...panel.querySelectorAll('.hv-server-label')].map(e => e.textContent.trim().replace(/\\s+/g, ' '))};
+"""
+SERVER_FIELDS = """
+const v = (id) => { const e = document.getElementById(id); return e ? {value: e.value, disabled: e.disabled, placeholder: e.placeholder} : null; };
+return {name: v('hv-server-name'), address: v('hv-server-address'), launcherPort: v('hv-server-launcher-port'),
+        gamePort: v('hv-server-game-port'),
+        hint: (document.querySelector('[data-hv-server-mode-hint]') || {}).textContent,
+        restore: !!document.querySelector('[data-hv-server-restore]'),
+        remove: !!document.querySelector('[data-hv-server-remove]')};
+"""
+# Fluent puts invisible isolation marks (U+2068, U+2069) around { $name }.
+SERVER_ERROR = """
+const e = document.querySelector('[data-hv-server-error]');
+const text = e ? e.textContent.replace(/[\u2068\u2069]/g, '').trim() : '';
+if (e && arguments.length && !text.includes(arguments[0])) return null;
+return e && (e.offsetWidth || e.offsetHeight) ? text : null;
+"""
+# The launcher is ready: its "Now loading" overlay is gone (screenshots taken
+# before that show only the overlay).
+LAUNCHER_READY = """
+const l = document.querySelector('.launcher-loading');
+return !!document.querySelector('[data-hv-edit-current-server]') && !(l && (l.offsetWidth || l.offsetHeight));
+"""
+PICK_LOCAL = """
+const [name, gear] = arguments;
+for (const b of document.querySelectorAll("[data-controller-node^='server-local-main-']")) {
+  if (b.textContent.trim() !== name) continue;
+  const node = b.getAttribute('data-controller-node');
+  const target = gear ? document.querySelector("[data-controller-node='" + node.replace('-main-', '-gear-') + "']") : b;
+  if (target) { target.click(); return true; }
+}
+return false;
+"""
+
+
+def read_config(game):
+    with open(os.path.join(game, "Mezeporta", "config.json")) as f:
+        return json.load(f)
+
+
+def wait_config(game, check, what, timeout=15):
+    end = time.time() + timeout
+    cfg = None
+    while time.time() < end:
+        try:
+            cfg = read_config(game)
+            if check(cfg):
+                return cfg
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.3)
+    fail("config.json: %s (endpoints %r, current %r)" % (
+        what, [(e.get("name"), e.get("url")) for e in (cfg or {}).get("endpoints", [])],
+        (cfg or {}).get("current_endpoint", {}).get("name")))
+
+
+def open_picker(s):
+    s.wait(CLICK_TEXT.replace("e.textContent.trim().startsWith(text)", "true"), "the server picker", 10,
+           "[data-controller-node='server']", "")
+    s.wait("return !!document.querySelector(\"[data-controller-node='server-add']\").offsetParent;", "the open picker", 10)
+
+
+def server_error(s, what):
+    got = s.wait(SERVER_ERROR, "the message for %s" % what, 10)
+    return got
+
+
+def type_server(s, **fields):
+    ids = {"name": "hv-server-name", "address": "hv-server-address",
+           "launcher_port": "hv-server-launcher-port", "game_port": "hv-server-game-port"}
+    for key, value in fields.items():
+        if not s.js(TYPE, "#" + ids[key], value):
+            fail("no %s box in the server dialog" % key)
+
+
+def click_dialog(s, text, what):
+    s.wait(CLICK_TEXT, what, 10, "dialog button", text)
+
+
+def servers_flow(s, game, style, shots):
+    tag = "classic" if style == 1 else "ps4"
+    gp = read_config(game)["endpoints"][0]["launcherPort"]
+
+    # Edit the selected server (Hunsterverse) from the gear beside Server Selection.
+    s.wait(LAUNCHER_READY, "the launcher to finish loading", 90)
+    time.sleep(1)
+    if shots:
+        s.screenshot(os.path.join(shots, "servers-%s-0-login-edit-button.png" % tag))
+    s.wait(CLICK_TEXT.replace("e.textContent.trim().startsWith(text)", "true"), "the Edit button beside Server Selection", 90,
+           "[data-hv-edit-current-server]", "")
+    s.wait(SERVER_DIALOG_OPEN, "the edit dialog", 10)
+    look = s.wait(SERVER_DIALOG_READABLE, "the dialog's labels", 10)
+    if look["lum"] < 0.75 or look["alpha"] < 0.5 or look["bgLum"] > 0.3:
+        fail("%s: labels not readable: %r" % (tag, look))
+    want = ["Name", "Address (IP or host name)", "Launcher Port", "Game Port", "Sign-in:"]
+    if [l.split(" (kept")[0] for l in look["labels"]] != want:
+        fail("%s: labels %r, expected %r" % (tag, look["labels"], want))
+    f = s.js(SERVER_FIELDS)
+    if not (f["name"]["value"] == "Hunsterverse" and f["name"]["disabled"] and f["restore"] and not f["remove"]):
+        fail("%s: Hunsterverse entry: name kept, Restore and no Remove expected: %r" % (tag, f))
+    if "API: via the server's launcher service" not in (f["hint"] or ""):
+        fail("%s: toggle hint %r" % (tag, f["hint"]))
+    ok("%s: Edit on the selected server; light labels on the dark panel (%r); Hunsterverse: name fixed, Restore defaults, no Remove"
+       % (tag, look["labels"]))
+    if shots:
+        s.screenshot(os.path.join(shots, "servers-%s-1-edit-hunsterverse.png" % tag))
+    s.js(CLICK_TEXT, "[data-hv-server-restore]", "")
+    f = s.wait("const f = (" + "() => {" + SERVER_FIELDS + "})(); return f.address.value === 'frontier-server.hunsterverse.net' ? f : null;",
+               "Restore defaults", 10)
+    if (f["launcherPort"]["value"], f["gamePort"]["value"]) != ("8080", "53310"):
+        fail("%s: Restore defaults ports %r" % (tag, f))
+    ok("%s: Restore defaults fills frontier-server.hunsterverse.net, 8080, 53310 (not saved: Cancel)" % tag)
+    if shots:
+        s.screenshot(os.path.join(shots, "servers-%s-2-hunsterverse-restored.png" % tag))
+    click_dialog(s, "Cancel", "Cancel")
+    s.wait(SERVER_DIALOG_CLOSED, "the dialog to close", 10)
+    if read_config(game)["endpoints"][0]["url"] != "127.0.0.1":
+        fail("%s: Cancel saved the restored address" % tag)
+
+    # Add: the messages, then a good server.
+    open_picker(s)
+    s.wait(CLICK_TEXT, "Add Server", 10, "[data-controller-node='server-add']", "Add Server")
+    s.wait(SERVER_DIALOG_OPEN, "the add dialog", 10)
+    if shots:
+        s.screenshot(os.path.join(shots, "servers-%s-3-add-empty.png" % tag))
+    click_dialog(s, "Add", "the Add button")
+    checks = [
+        ({}, "Enter a name for the server."),
+        ({"name": "Hunsterverse"}, 'You already have a server named "Hunsterverse"'),
+        ({"name": "Test server"}, "Enter the server's address"),
+        ({"address": "local host"}, "Not a valid address"),
+        ({"address": "localhost:9000"}, "Put the port in the Launcher port box"),
+        ({"address": "localhost", "launcher_port": "80a"}, "The launcher port must be a number"),
+        ({"launcher_port": str(gp), "game_port": "70000"}, "The game port must be a number"),
+    ]
+    for fields, want_msg in checks:
+        type_server(s, **fields)
+        click_dialog(s, "Add", "the Add button")
+        s.wait(SERVER_ERROR, "the message %r" % want_msg, 10, want_msg)
+        if want_msg == "The launcher port must be a number" and shots:
+            s.screenshot(os.path.join(shots, "servers-%s-4-add-message.png" % tag))
+    ok("%s: Add shows each message on the panel (no name, name taken, no address, bad address, port in the address, bad ports)" % tag)
+    # The switch changes only this server, and its hint and default port.
+    s.js(CLICK_TEXT, "[data-hv-server-mode-toggle]", "")
+    f = s.wait("const f = (() => {" + SERVER_FIELDS + "})(); return f.hint.includes('SignV1') ? f : null;", "the SignV1 hint", 10)
+    if f["launcherPort"]["placeholder"] != "53312":
+        fail("%s: SignV1 launcher port placeholder %r" % (tag, f["launcherPort"]["placeholder"]))
+    if read_config(game)["launcher_prefs"].get("serverMode") != "api":
+        fail("%s: the dialog's switch changed the launcher-wide Server Mode" % tag)
+    if shots:
+        s.screenshot(os.path.join(shots, "servers-%s-5-add-signv1.png" % tag))
+    s.js(CLICK_TEXT, "[data-hv-server-mode-toggle]", "")
+    type_server(s, game_port="")
+    click_dialog(s, "Add", "the Add button")
+    s.wait(SERVER_DIALOG_CLOSED, "the dialog to close after Add", 10)
+    cfg = wait_config(game, lambda c: any(e.get("name") == "Test server" for e in c.get("endpoints", []))
+                      and c.get("current_endpoint", {}).get("name") == "Test server", "Test server added and selected")
+    new = [e for e in cfg["endpoints"] if e["name"] == "Test server"][0]
+    if (new["url"], new["launcherPort"], new["gamePort"], new["serverMode"]) != ("localhost", gp, 53310, "api"):
+        fail("%s: saved %r" % (tag, new))
+    if cfg["launcher_prefs"].get("serverMode") != "api":
+        fail("%s: launcher-wide Server Mode changed to %r" % (tag, cfg["launcher_prefs"].get("serverMode")))
+    ok("%s: switch to SignV1 shows its hint and port 53312 and leaves Settings' Server Mode; added Test server "
+       "(localhost, %d, empty game port -> 53310) and selected it" % (tag, gp))
+
+    # Edit the selected server: rename and a port; it stays selected.
+    s.wait(LAUNCHER_READY, "the launcher to load the new server", 60)
+    s.wait(CLICK_TEXT.replace("e.textContent.trim().startsWith(text)", "true"), "the Edit button", 20,
+           "[data-hv-edit-current-server]", "")
+    s.wait(SERVER_DIALOG_OPEN, "the edit dialog", 10)
+    f = s.js(SERVER_FIELDS)
+    if f["name"]["value"] != "Test server" or f["name"]["disabled"] or not f["remove"] or f["restore"]:
+        fail("%s: editing Test server: %r" % (tag, f))
+    type_server(s, name="Test server 2", game_port="54001")
+    if shots:
+        s.screenshot(os.path.join(shots, "servers-%s-6-edit.png" % tag))
+    click_dialog(s, "Save", "the Save button")
+    s.wait(SERVER_DIALOG_CLOSED, "the dialog to close after Save", 10)
+    cfg = wait_config(game, lambda c: [e.get("name") for e in c.get("endpoints", [])] == ["Hunsterverse", "Test server 2"]
+                      and c.get("current_endpoint", {}).get("name") == "Test server 2", "renamed and still selected")
+    if cfg["endpoints"][1]["gamePort"] != 54001:
+        fail("%s: game port not saved: %r" % (tag, cfg["endpoints"][1]))
+    ok("%s: Edit renamed the selected server and its game port (54001); it stays selected" % tag)
+
+    # Select Hunsterverse, then the gear of Test server 2 in the picker: the
+    # picker leaves the selected server out, so before hv11 this gear opened
+    # the list's first entry (Hunsterverse) instead.
+    open_picker(s)
+    if not s.js(PICK_LOCAL, "Hunsterverse", False):
+        fail("%s: Hunsterverse not in the picker" % tag)
+    wait_config(game, lambda c: c.get("current_endpoint", {}).get("name") == "Hunsterverse", "Hunsterverse selected")
+    open_picker(s)
+    if not s.js(PICK_LOCAL, "Test server 2", True):
+        fail("%s: no gear for Test server 2" % tag)
+    s.wait(SERVER_DIALOG_OPEN, "the edit dialog from the picker", 10)
+    f = s.js(SERVER_FIELDS)
+    if f["name"]["value"] != "Test server 2":
+        fail("%s: the picker's gear opened %r, not Test server 2" % (tag, f["name"]["value"]))
+    ok("%s: the picker's gear edits that server (Test server 2), not the list's first" % tag)
+
+    # Remove asks first.
+    s.js(CLICK_TEXT, "[data-hv-server-remove]", "")
+    q = s.wait(TEXT_OF, "the remove question", 10, "[data-hv-server-remove-question]").replace("\u2068", "").replace("\u2069", "")
+    if 'Remove "Test server 2" from your server list?' not in q:
+        fail("%s: remove question %r" % (tag, q))
+    if shots:
+        s.screenshot(os.path.join(shots, "servers-%s-7-remove-confirm.png" % tag))
+    s.js(CLICK_TEXT, "[data-hv-server-remove-keep]", "")
+    s.wait("return !!document.getElementById('hv-server-name');", "the form again after No", 10)
+    if len(read_config(game)["endpoints"]) != 2:
+        fail("%s: No removed the server" % tag)
+    s.js(CLICK_TEXT, "[data-hv-server-remove]", "")
+    s.wait(CLICK_TEXT, "Yes, remove", 10, "[data-hv-server-remove-confirm]", "")
+    s.wait(SERVER_DIALOG_CLOSED, "the dialog to close after Remove", 10)
+    wait_config(game, lambda c: [e.get("name") for e in c.get("endpoints", [])] == ["Hunsterverse"]
+                and c.get("current_endpoint", {}).get("name") == "Hunsterverse", "Test server 2 removed, Hunsterverse kept")
+    ok("%s: Remove asks (No keeps it), Yes removes it; Hunsterverse stays selected" % tag)
+
+
+def scenario_servers(game, state):
+    """hv11: the server dialog. In both looks: Edit beside Server Selection
+    opens the selected server (Hunsterverse: name fixed, Restore defaults to
+    the host name, no Remove), labels light on the dark panel; Add shows a
+    message for each mistake on the panel; the API/SignV1 switch changes
+    only the server; a server is added, selected, renamed (stays selected),
+    edited from the picker's gear (the right one), and removed after the
+    question. The list saved by the run before (and the test's
+    installer-style entry) loads at each start. Screenshots with SHOTS."""
+    exe = os.path.join(game, "mezeporta-bin")
+    shots = os.environ.get("SHOTS")
+    before_style = None
+    for style in (1, 3):
+        prev = set_style(game, style)
+        before_style = prev if before_style is None else before_style
+        s = Session(exe)
+        try:
+            servers_flow(s, game, style, shots)
+        finally:
+            s.close()
+    set_style(game, before_style)
+    # Saved lists load: the list as left above, plus an entry as launchers
+    # before hv11 saved it (no serverMode, port as in the installer).
+    path = os.path.join(game, "Mezeporta", "config.json")
+    cfg = read_config(game)
+    cfg["endpoints"].append({"url": "10.0.0.5", "name": "Old entry", "launcherPort": 53312, "gamePort": 53310,
+                             "version": "ZZ", "isRemote": False, "gameFolder": None})
+    with open(path, "w") as f:
+        json.dump(cfg, f, indent=2)
+    s = Session(exe)
+    try:
+        s.wait(LAUNCHER_READY, "the launcher to finish loading", 90)
+        open_picker(s)
+        names = s.js("return [...document.querySelectorAll(\"[data-controller-node^='server-local-main-']\")].map(b => b.textContent.trim());")
+        if names != ["Old entry"]:
+            fail("picker after a restart shows %r, expected the old entry (Hunsterverse is selected)" % names)
+        s.js(PICK_LOCAL, "Old entry", True)
+        s.wait(SERVER_DIALOG_OPEN, "the old entry's dialog", 10)
+        f = s.js(SERVER_FIELDS)
+        if (f["address"]["value"], f["launcherPort"]["value"]) != ("10.0.0.5", "53312"):
+            fail("old entry shows %r" % f)
+        click_dialog(s, "Cancel", "Cancel")
+        ok("after a restart: Hunsterverse selected, the entry saved without serverMode loads and opens")
+    finally:
+        s.close()
+
+
 def main():
     scenario, game, state = sys.argv[1:4]
     if scenario == "events":
@@ -1227,7 +1514,7 @@ def main():
         return scenario_events(os.path.abspath(game), os.path.abspath(state), shots)
     {"patch": scenario_patch, "proton": scenario_proton, "cancel": scenario_cancel,
      "report": scenario_report, "ping": scenario_ping, "update": scenario_update,
-     "lang": scenario_lang}[scenario](os.path.abspath(game), os.path.abspath(state))
+     "lang": scenario_lang, "servers": scenario_servers}[scenario](os.path.abspath(game), os.path.abspath(state))
 
 
 if __name__ == "__main__":

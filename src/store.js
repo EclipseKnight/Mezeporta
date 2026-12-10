@@ -9,6 +9,16 @@ import { computed, nextTick, reactive, readonly, ref, watch, watchEffect } from 
 import { getMessage, setFluentLocale } from "./fluent";
 import { launcherLocaleAfterAnswer, shouldAskGameLanguage } from "./hvGameLanguage";
 import {
+  cleanServerEntry,
+  defaultLauncherPort,
+  endpointIndex,
+  isHunsterverseEntry,
+  restoreHunsterverseDefaults,
+  serverEntryProblem,
+  withEndpointRemoved,
+  withEndpointSaved,
+} from "./hvServers";
+import {
   LOGIN_PAGE,
   CLASSIC_STYLE,
   PS4_STYLE,
@@ -146,6 +156,8 @@ const storePrivate = reactive({
   },
 
   editEndpointNew: false,
+  // Hunsterverse (1.5.4-hv11): the server dialog asks before Remove.
+  editEndpointConfirmRemove: false,
   deleteCharacter: null,
 
   patcher: {
@@ -403,14 +415,6 @@ function normalizeConfiguredPort(value) {
   const port = Math.trunc(parsed);
   if (port <= 0 || port > 65535) return null;
   return port;
-}
-
-const DEFAULT_LAUNCHER_PORT = 8080;
-const DEFAULT_GAME_PORT = 53310;
-
-function normalizeDialogPort(value, fallback) {
-  if (isBlankConfiguredPort(value)) return fallback;
-  return normalizeConfiguredPort(value);
 }
 
 function defaultPortFromProtocol(protocol) {
@@ -3098,79 +3102,126 @@ export function dialogCallback() {
 }
 
 
-// Dialog server edit/add
-let editEndpointIndex = 0;
+// Dialog server edit/add (Hunsterverse 1.5.4-hv11: entries are found by
+// name, not by their place in the picker, which leaves the selected server
+// out; checks with messages before saving, src/hvServers.js; Remove asks
+// first; the Hunsterverse entry keeps its name and can be restored).
+let editEndpointOriginalName = null;
 let editEndpointRemote = false;
-export function dialogAddEndpoint() {
-  editEndpointIndex = store.endpoints.length;
-  editEndpointRemote = false;
-  storeMut.editEndpoint = {
-    name: "",
-    host: "",
-    launcherPort: null,
-    gamePort: null,
-    gamePath: null,
-    version: DEFAULT_GAME_VERSION,
-    serverMode: "api",
-  };
-  storePrivate.editEndpointNew = true;
-  storePrivate.dialogKind = SERVERS_DIALOG;
-  storePrivate.dialogOpen = true;
-}
-export function dialogEditEndpoint(index, remote) {
-  editEndpointIndex = index;
+
+function openServerDialog(entry, { isNew, originalName, remote }) {
+  editEndpointOriginalName = originalName;
   editEndpointRemote = remote;
-  let endpoints = remote
-    ? storePrivate.remoteEndpoints
-    : storePrivate.endpoints;
-  storeMut.editEndpoint = {
-    ...endpoints[index],
-  };
-  storePrivate.editEndpointNew = false;
+  storeMut.editEndpoint = entry;
+  storePrivate.editEndpointNew = isNew;
+  storePrivate.editEndpointConfirmRemove = false;
+  storePrivate.dialogError = "";
+  storePrivate.dialogLoading = false;
   storePrivate.dialogKind = SERVERS_DIALOG;
   storePrivate.dialogOpen = true;
 }
-export async function dialogRemoveEndpoint() {
-  let endpoints = editEndpointRemote
-    ? storePrivate.remoteEndpoints
-    : storePrivate.endpoints;
-  endpoints = [...endpoints];
-  endpoints.splice(editEndpointIndex, 1);
-  setEndpoints(endpoints, editEndpointRemote);
-  storePrivate.dialogError = "";
-  storePrivate.dialogOpen = false;
+
+export function dialogAddEndpoint() {
+  openServerDialog(
+    {
+      name: "",
+      url: "",
+      launcherPort: null,
+      gamePort: null,
+      gameFolder: null,
+      version: DEFAULT_GAME_VERSION,
+      serverMode: "api",
+    },
+    { isNew: true, originalName: null, remote: false }
+  );
 }
+
+// `target`: the endpoint to edit (or, as before hv11, its index in the
+// full list).
+export function dialogEditEndpoint(target, remote) {
+  const list = (remote ? storePrivate.remoteEndpoints : storePrivate.endpoints) ?? [];
+  const entry = typeof target === "number" ? list[target] : list[endpointIndex(list, target)];
+  if (!entry) return;
+  openServerDialog({ ...entry }, { isNew: false, originalName: entry.name, remote });
+}
+
+// The gear beside Server Selection: edit the selected server.
+export function dialogEditCurrentEndpoint() {
+  const current = storePrivate.currentEndpoint;
+  if (!current || !current.url || current.url === "OFFLINEMODE") return;
+  dialogEditEndpoint(current, Boolean(current.isRemote));
+}
+
+export function editEndpointIsHunsterverse() {
+  return !storePrivate.editEndpointNew && isHunsterverseEntry(storeMut.editEndpoint);
+}
+
+export function editEndpointLauncherPortPlaceholder() {
+  return String(defaultLauncherPort(storeMut.editEndpoint));
+}
+
+export function dialogRestoreHunsterverseDefaults() {
+  if (!storeMut.editEndpoint) return;
+  storeMut.editEndpoint = restoreHunsterverseDefaults(storeMut.editEndpoint);
+  storePrivate.dialogError = "";
+}
+
+export function dialogAskRemoveEndpoint() {
+  if (storePrivate.editEndpointNew || editEndpointRemote) return;
+  if (isHunsterverseEntry(storeMut.editEndpoint)) return;
+  storePrivate.dialogError = "";
+  storePrivate.editEndpointConfirmRemove = true;
+}
+
+export function dialogCancelRemoveEndpoint() {
+  storePrivate.editEndpointConfirmRemove = false;
+}
+
+export async function dialogRemoveEndpoint() {
+  if (storePrivate.dialogLoading || editEndpointRemote) return;
+  const endpoints = withEndpointRemoved(storePrivate.endpoints, editEndpointOriginalName);
+  try {
+    await hanldeDialogClose(async () => {
+      await setEndpoints(endpoints, false);
+    });
+    storePrivate.editEndpointConfirmRemove = false;
+  } catch (error) {
+    storePrivate.dialogError = getMessage(String(error));
+  }
+}
+
 export async function dialogSaveEndpoint() {
   if (storePrivate.dialogLoading) return;
-  let endpoints = editEndpointRemote
-    ? storePrivate.remoteEndpoints
-    : storePrivate.endpoints;
-  endpoints = [...endpoints];
-  const newEndpoint = { ...storeMut.editEndpoint };
-  if (!newEndpoint.isRemote) {
-    newEndpoint.launcherPort = normalizeDialogPort(
-      newEndpoint.launcherPort,
-      DEFAULT_LAUNCHER_PORT
-    );
-    newEndpoint.gamePort = normalizeDialogPort(
-      newEndpoint.gamePort,
-      DEFAULT_GAME_PORT
-    );
+  const list = (editEndpointRemote ? storePrivate.remoteEndpoints : storePrivate.endpoints) ?? [];
+  const others = list.filter((entry) => entry?.name !== editEndpointOriginalName);
+  const entry = { ...storeMut.editEndpoint };
+  if (!storePrivate.editEndpointNew && isHunsterverseEntry({ ...entry, name: editEndpointOriginalName })) {
+    entry.name = editEndpointOriginalName; // the installer finds it by this name
   }
-  endpoints[editEndpointIndex] = newEndpoint;
-  await hanldeDialogClose(
-    async () => {
-      await setEndpoints(endpoints, editEndpointRemote);
-      if (!editEndpointRemote && editEndpointIndex === endpoints.length - 1) {
-        await setCurrentEndpoint(newEndpoint);
-      } else if (
-        editEndpointRemote &&
-        editEndpointIndex === storePrivate.remoteEndpoints.length - 1
-      ) {
-        await setCurrentEndpoint(newEndpoint);
-      }
-    }
-  );
+  const problem = serverEntryProblem(entry, others);
+  if (problem) {
+    storePrivate.dialogError = getMessage(problem.key, problem.args);
+    return;
+  }
+  const saved = cleanServerEntry(entry);
+  const endpoints = withEndpointSaved(list, editEndpointOriginalName, saved);
+  const current = storePrivate.currentEndpoint;
+  const wasCurrent =
+    editEndpointOriginalName != null &&
+    current?.name === editEndpointOriginalName &&
+    Boolean(current?.isRemote) === editEndpointRemote;
+  try {
+    await hanldeDialogClose(async () => {
+      await setEndpoints(
+        endpoints,
+        editEndpointRemote,
+        storePrivate.editEndpointNew || wasCurrent ? saved : null
+      );
+    });
+  } catch (error) {
+    // check_valid's keys (endpoint.rs), shown in words
+    storePrivate.dialogError = getMessage(String(error));
+  }
 }
 
 export function dialogDeleteCharacter(character) {
@@ -3363,7 +3414,10 @@ export function getStoredLauncherResolution(style = storeMut.style) {
   };
 }
 
-export async function setEndpoints(endpoints, remote) {
+// `nextCurrent` (hv11): the server to select afterwards (a new one, or the
+// selected one after an edit). Without it the backend's choice is taken (it
+// falls back to the first server when the selected one is gone).
+export async function setEndpoints(endpoints, remote, nextCurrent = null) {
   endpoints = endpoints.map((endpoint) => normalizeEndpointForBackend(endpoint));
   let currentEndpoint;
   if (remote) {
@@ -3377,7 +3431,10 @@ export async function setEndpoints(endpoints, remote) {
     });
     storePrivate.endpoints = endpoints;
   }
-  if (currentEndpoint !== storePrivate.currentEndpoint) {
+  if (nextCurrent) {
+    const saved = endpoints[endpointIndex(endpoints, nextCurrent)] ?? nextCurrent;
+    await setCurrentEndpoint(saved, { force: true });
+  } else if (currentEndpoint !== storePrivate.currentEndpoint) {
     setCurrentEndpoint(currentEndpoint);
   }
 }
@@ -3398,6 +3455,7 @@ async function setCurrentEndpointWithOptions(currentEndpoint, options = {}) {
     activeHeaderVariant,
   ].join("|");
   if (
+    !options.force &&
     endpointKey(endpointWithVersion) === endpointKey(storePrivate.currentEndpoint) &&
     nextEndpointKey === lastEndpointKey
   ) {
