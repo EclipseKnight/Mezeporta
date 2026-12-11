@@ -7,7 +7,7 @@
   },
   "package": {
     "productName": "Mezeporta",
-    "version": "1.5.4-hv10"
+    "version": "1.5.4-hv11"
   },
   "tauri": {
     "bundle": {
