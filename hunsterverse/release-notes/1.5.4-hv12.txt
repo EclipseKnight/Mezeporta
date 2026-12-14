@@ -1,0 +1,3 @@
+New: the Hunsterverse Z logo is bigger and centred above the login form.
+Changed: the launcher version and "name | Disconnect" moved to the bottom bar, so the top holds only the logo.
+Everything else from hv11 is unchanged.
