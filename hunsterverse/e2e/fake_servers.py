@@ -12,6 +12,9 @@ fake_servers.py STATE_DIR GAME_PORT API_PORT RELEASE_PORT
   /prerelease/<slot>/check and /prerelease/<slot>/<path> serve
   STATE_DIR/slots/<slot>, in the wrapper's /check format (sha256, tab, /path;
   ETag = sha256 of the body; 304 on If-None-Match).
+  GET /v2/launcher answers STATE_DIR/launcher.json when it exists (the
+  launcher data, as the wrapper's Mezeporta.json), else empty lists;
+  /ClientImages/<path> serves STATE_DIR/img/ClientImages/<path> as PNG.
 - API_PORT: the REST API calls the website makes (PatchChannelController):
   POST /api/auth/signin, GET and PUT /api/account/patch-channel (409 with
   confirmationRequired for the first pre-release of an account that is not a
@@ -110,7 +113,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError:
             return None
 
-    def serve_file(self, folder, rel):
+    def serve_file(self, folder, rel, ctype="application/octet-stream"):
         full = os.path.realpath(os.path.join(folder, rel))
         if not full.startswith(os.path.realpath(folder) + os.sep) or not os.path.isfile(full):
             return self.answer(404, "not found", "text/plain")
@@ -118,7 +121,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             data = f.read()
         if read("stall") and read("stall") == self.path.split("?", 1)[0]:
             return self.serve_stalled(data)
-        self.answer(200, data, "application/octet-stream")
+        self.answer(200, data, ctype)
 
     def serve_stalled(self, data):
         """Half the file, then wait while STATE_DIR/stall exists (see the module doc)."""
@@ -155,7 +158,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def game(self):
         p = self.path.split("?", 1)[0]
         if p == "/v2/launcher":
+            if os.path.isfile(path_of("launcher.json")):
+                with open(path_of("launcher.json"), "rb") as f:
+                    return self.answer(200, f.read())
             return self.answer(200, {"banners": [], "messages": [], "links": []})
+        if p.startswith("/ClientImages/"):
+            return self.serve_file(path_of("img"), p.lstrip("/"), "image/png")
         if p == "/v2/login" and self.command == "POST":
             req = self.body_json() or {}
             if req.get("username") != USER:

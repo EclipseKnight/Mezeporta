@@ -95,6 +95,7 @@ import { useLauncherGamepad } from "../useLauncherGamepad";
 import { playHover, playConfirm, playSelect, bindSfx } from "../sfx";
 // Hunsterverse (1.5.4-hv3): the Patch button sits right of the Settings button.
 import HunsterversePatchButton from "../components/HunsterversePatchButton.vue";
+import { footerBadgeReserve } from "../hvHeader.js";
 
 const launcherRoot = ref(null);
 const settingsBtn = ref(null);
@@ -111,6 +112,15 @@ const friendsOverlayRef = ref(null);
 const serverDialogNameDownNode = ref("server-dialog-host");
 // Hunsterverse (1.5.4-hv3): the launcher's own version (vite.config.js).
 const ps4VersionLabel = `release ver. ${__HV_APP_VERSION__}`;
+// hv12: the footer's first row (from left 127px up to the account line) ends
+// before the event badges (.ps4-footer-panels: right 12px, 55px badges 8px
+// apart); the account name gives way (ellipsis) when there are many.
+const ps4FooterBrandStyle = computed(() => {
+  if (storeMut.page !== CHARACTERS_PAGE) return null;
+  const count = canShowServerInfo.value ? activeEventBadges.value.length : 0;
+  const reserve = Math.max(footerBadgeReserve(count, { badgeWidth: 55, gap: 8, edge: 12, space: 16 }), 12);
+  return { maxWidth: `calc(100% - ${127 + reserve}px)` };
+});
 const ps4LauncherTitle = computed(() => {
   const version = String(store.settings?.gameVersion ?? "").trim().toUpperCase();
   if (version === "S6" || version === "S7K" || version === "F4" || version === "F5") {
@@ -2028,21 +2038,10 @@ watch(
               :src="ps4EmblemUrl"
               draggable="false"
             />
-            <div class="ps4-header-rail-version font-main">{{ ps4VersionLabel }}</div>
           </div>
         </div>
 
         <div class="ps4-main">
-          <div
-            v-if="storeMut.page === CHARACTERS_PAGE"
-            class="ps4-connection-rail text-[12px] text-[#c7cfc8]"
-          >
-            {{ storeMut.username }}@{{ store.currentEndpoint.name }} |
-            <span class="cursor-pointer hover:text-white" @mouseenter="playHover()" @click="onNameserverClick">
-              Disconnect
-            </span>
-          </div>
-
           <div class="ps4-left-column">
             <div
               v-if="storeMut.page === CHARACTERS_PAGE"
@@ -2257,7 +2256,7 @@ watch(
         </div>
 
         <div class="ps4-footer">
-          <div class="ps4-footer-brand" :class="{ 'ps4-footer-brand-settings': storeMut.page === SETTINGS_PAGE }">
+          <div class="ps4-footer-brand" :class="{ 'ps4-footer-brand-settings': storeMut.page === SETTINGS_PAGE }" :style="ps4FooterBrandStyle">
             <template v-if="storeMut.page !== SETTINGS_PAGE">
               <img
                 :src="capcomUrl"
@@ -2275,6 +2274,16 @@ watch(
             <transition name="footer-status-crossfade" mode="out-in">
               <div :key="footerStatusLabel" class="ps4-footer-tag font-main">{{ footerStatusLabel }}</div>
             </transition>
+            <!-- Hunsterverse (hv12): "<user>@<server> | Disconnect" (it was beside the logo). -->
+            <div v-if="storeMut.page === CHARACTERS_PAGE" class="ps4-footer-account hv-footer-account font-main">
+              <span class="ps4-footer-account-name hv-footer-account-name" :title="`${storeMut.username}@${store.currentEndpoint.name}`"
+                >{{ storeMut.username }}@{{ store.currentEndpoint.name }}</span
+              >
+              <span>|</span>
+              <span class="ps4-footer-disconnect hv-footer-disconnect" @mouseenter="playHover()" @click="onNameserverClick"
+                >Disconnect</span
+              >
+            </div>
           </div>
           <button
             v-if="storeMut.page !== SETTINGS_PAGE"
@@ -2286,6 +2295,10 @@ watch(
             title="Settings"
           ></button>
           <HunsterversePatchButton v-if="storeMut.page !== SETTINGS_PAGE" variant="ps4" />
+          <!-- Hunsterverse (hv12): the launcher version (it was in the header). -->
+          <div v-if="storeMut.page !== SETTINGS_PAGE" class="ps4-footer-version hv-footer-version font-main">
+            {{ ps4VersionLabel }}
+          </div>
           <div class="grow"></div>
           <div v-if="canShowServerInfo" ref="serverInfoPanelRoot" class="ps4-footer-panels relative flex items-center gap-[12px]">
         <div ref="eventPanelRoot" class="relative flex items-center gap-[8px]">

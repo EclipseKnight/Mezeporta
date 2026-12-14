@@ -54,12 +54,19 @@ SCENARIO:
            server, add, edit (selected server and from the picker's gear),
            Remove with its question, Restore defaults for Hunsterverse, and
            the saved list after a restart (screenshots with SHOTS)
+  header   (hv12) a classic header taller than its 525 x 109 slot: its own
+           size on the login page (log box kept), the slot on the character
+           page (START GAME clear of Configure Settings); the version and
+           "<user>@<server> | Disconnect" in the footer, clear of everything
+           there, in both looks; Disconnect goes back to the login page;
+           screenshots with SHOTS
   update   the update bar: a tampered download is refused, then the signed one
            is installed and the launcher restarts into it
 Prints "ok ..." per check; exits 1 at the first failure.
 
 Env: NEXT_VERSION  the version the update offers (default 1.5.4-hv7);
-     NEW_VERSION   if set, the header must read "release ver. NEW_VERSION";
+     NEW_VERSION   if set, the launcher must read "release ver. NEW_VERSION"
+                   (in the footer since hv12, the header before);
      SHOTS         if set, a folder for screenshots of the character page
                    (default window size and a small one), of the open Patch
                    panel with the notes link, and of the Wine
@@ -238,7 +245,7 @@ return null;
 
 
 def check_layout(s):
-    """Patch button placement (and header version) at the default size and a small one."""
+    """Patch button placement (and the launcher version) at the default size and a small one."""
     shots = os.environ.get("SHOTS")
     time.sleep(2)  # let the footer's fade and the character card's fade-in finish
     size = s.js("return [window.innerWidth, window.innerHeight];")
@@ -262,8 +269,8 @@ def check_layout(s):
     if want:
         got = s.js(HEADER_VERSION)
         if got != "release ver. " + want:
-            fail("header says %r, expected 'release ver. %s'" % (got, want))
-        ok("header says '%s'" % got)
+            fail("launcher says %r, expected 'release ver. %s'" % (got, want))
+        ok("launcher says '%s'" % got)
 
 
 def files_are(game, folder, extra_absent=()):
@@ -1507,6 +1514,217 @@ def scenario_servers(game, state):
         s.close()
 
 
+# hv12: a classic header taller than the 525 x 109 slot (src/hvHeader.js),
+# and the launcher version and "<user>@<server> | Disconnect" in the footer
+# (they were in the header beside the logo). The made-up header is 525 x 150,
+# transparent but for an opaque block where a logo centred above the login
+# form would be (x 164-376, all its height).
+TALL_HEADER = (525, 150, (164, 0, 376, 150))
+HEADER_PARTS = """
+const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
+const leaf = (start) => [...document.querySelectorAll('.launcher-content *')].find(
+  (e) => e.children.length === 0 && e.offsetWidth && e.textContent.trim().startsWith(start));
+const button = (text) => [...document.querySelectorAll('.launcher-content button')].find(
+  (e) => e.offsetWidth && e.textContent.trim() === text);
+return {
+  header: r([...document.querySelectorAll('.launcher-content img')].find((e) => (e.getAttribute('src') || '').includes('tall-header'))),
+  remember: r(leaf('Remember Me')),
+  log: r([...document.querySelectorAll('.launcher-content div')].find((e) => e.offsetWidth && e.className.includes('bg-[#00000099]'))),
+  start: r(button('START GAME')), settings: r(document.querySelector('.launcher-content .settings-btn')),
+};
+"""
+# The footer: the version, the account line and Disconnect, everything else
+# drawn in the bar (logos, status, Patch button, Settings, event badges), and
+# any "release ver." or "Disconnect" text left outside the bar.
+FOOTER_PARTS = """
+const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
+const vis = (e) => {
+  if (!e) return false;
+  for (let n = e; n && n !== document.documentElement; n = n.parentElement) {
+    const st = getComputedStyle(n);
+    if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;
+  }
+  const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0;
+};
+const one = (sel) => [...document.querySelectorAll(sel)].find(vis) || null;
+const brand = one('.classic-footer-brand, .ps4-footer-brand');
+const bar = brand && brand.parentElement;
+const version = one('.hv-footer-version'), account = one('.hv-footer-account'), disconnect = one('.hv-footer-disconnect');
+const mine = [version, account].filter(Boolean);
+const others = bar ? [...bar.querySelectorAll('img, button, .classic-footer-status, .ps4-footer-tag')].filter(
+  (e) => vis(e) && !mine.some((m) => m.contains(e) || e.contains(m))) : [];
+let hit = false;
+if (disconnect) {
+  const b = disconnect.getBoundingClientRect();
+  const t = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+  hit = !!t && disconnect.contains(t);
+}
+const outside = [...document.querySelectorAll('.launcher-content *')].filter((e) => e.children.length === 0 && vis(e)
+  && /release ver\\.|Disconnect/.test(e.textContent) && !(bar && bar.contains(e))).map((e) => e.textContent.trim());
+return {
+  bar: r(bar), version: r(version), versionText: version && version.textContent.trim(), account: r(account),
+  versionCut: !!version && (version.scrollWidth > version.clientWidth + 1 || (() => {
+    const range = document.createRange(); range.selectNodeContents(version);
+    return new Set([...range.getClientRects()].map((b) => Math.round(b.top))).size !== 1; })()),
+  disconnect: r(disconnect), disconnectHit: hit, outside, win: [innerWidth, innerHeight],
+  others: others.map((e) => ({ what: (typeof e.className === 'string' && e.className.split(' ')[0]) || e.getAttribute('src') || e.tagName, r: r(e) })),
+};
+"""
+
+
+def png_rgba(path, width, height, block):
+    """A PNG (standard library only): transparent, with an opaque red block."""
+    import struct
+    import zlib
+    rows = b"".join(b"\x00" + b"".join(b"\xc8\x30\x30\xff" if block[0] <= x < block[2] and block[1] <= y < block[3]
+                                        else b"\x00\x00\x00\x00" for x in range(width)) for y in range(height))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def overlaps(a, b):
+    return a[0] < b[2] - 1 and b[0] < a[2] - 1 and a[1] < b[3] - 1 and b[1] < a[3] - 1
+
+
+def inside(a, b):
+    return a[0] >= b[0] - 1 and a[1] >= b[1] - 1 and a[2] <= b[2] + 1 and a[3] <= b[3] + 1
+
+
+def check_footer(s, where, character_page):
+    """The version (and on the character page the account line) in the footer
+    bar, inside the window, clear of each other and of everything else drawn
+    there; nothing of them left in the header; Disconnect not cut off or
+    covered."""
+    f = s.js(FOOTER_PARTS)
+    if f["outside"]:
+        fail("%s: still outside the footer: %r" % (where, f["outside"]))
+    win = [0, 0] + f["win"]
+    mine = [("version", f["version"])] + ([("account line", f["account"])] if character_page else [])
+    for name, box in mine:
+        if not box:
+            fail("%s: no %s in the footer" % (where, name))
+        if not inside(box, f["bar"]) or not inside(box, win):
+            fail("%s: %s %r outside the footer %r or the window" % (where, name, box, f["bar"]))
+        for o in f["others"]:
+            if overlaps(box, o["r"]):
+                fail("%s: %s %r overlaps %s %r" % (where, name, box, o["what"], o["r"]))
+    if f["versionCut"]:
+        fail("%s: the version %r is cut off or wraps (%r)" % (where, f["versionText"], f["version"]))
+    want = os.environ.get("NEW_VERSION")
+    if not f["versionText"].startswith("release ver. ") or (want and f["versionText"] != "release ver. " + want):
+        fail("%s: version %r" % (where, f["versionText"]))
+    if character_page:
+        if overlaps(f["version"], f["account"]):
+            fail("%s: version %r overlaps the account line %r" % (where, f["version"], f["account"]))
+        d = f["disconnect"]
+        if not d or d[2] - d[0] < 20 or not inside(d, f["account"]) or not f["disconnectHit"]:
+            fail("%s: Disconnect %r cut off or covered (account line %r)" % (where, d, f["account"]))
+    ok("%s: %s in the footer, clear of %d other parts (%s); none left in the header"
+       % (where, "version and account line" if character_page else "version", len(f["others"]),
+          ", ".join(sorted({o["what"] for o in f["others"]}))))
+
+
+def click_element(s, css):
+    """A WebDriver click (fails when something else would get it)."""
+    el = call("POST", "/session/%s/element" % s.id, {"using": "css selector", "value": css})
+    call("POST", "/session/%s/element/%s/click" % (s.id, list(el.values())[0]), {})
+
+
+def to_character_page(s):
+    login(s)
+    end = time.time() + 90
+    while time.time() < end and not s.js("return !!document.querySelector('.hv-footer-disconnect')"):
+        s.js(CLICK_TEXT, "button", "Install")
+        time.sleep(0.5)
+    s.wait("return document.querySelectorAll('.classic-event-badge-button, .ps4-event-badge-button').length >= %d"
+           % len(HV_BADGES), "the %d event badges of the fixture (test-e2e.sh)" % len(HV_BADGES), 30)
+    time.sleep(2)  # the character card's fade-in and the badges' pop-in
+
+
+def disconnect(s, where):
+    click_element(s, ".hv-footer-disconnect")
+    s.wait("const e = document.querySelector('#username_input'); return !!e && e.offsetWidth > 0",
+           "the login page after Disconnect", 30)
+    ok("%s: Disconnect (clicked) goes back to the login page" % where)
+
+
+def drawn_block(header):
+    """Where the block is drawn in the header <img> (object-fit: contain)."""
+    w, h, (x0, y0, x1, y1) = TALL_HEADER
+    rw, rh = header[2] - header[0], header[3] - header[1]
+    s = min(rw / w, rh / h)
+    left, top = header[0] + (rw - w * s) / 2, header[1] + (rh - h * s) / 2
+    return [left + x0 * s, top + y0 * s, left + x1 * s, top + y1 * s]
+
+
+def scenario_header(game, state):
+    """hv12: a 525 x 150 classic header. Login page: shown at its own size,
+    the log box still there (at least 40 px) between Remember Me and
+    Configure Settings. Character page: scaled into the 109 px slot, START
+    GAME clear of Configure Settings. In both looks, on both pages: the
+    version (and the account line) in the footer, clear of everything there
+    (the 8 event badges of e2e/events-current.json, which test-e2e.sh puts
+    in place, too); Disconnect, clicked, goes back to the login page.
+    Screenshots with SHOTS."""
+    w, h, block = TALL_HEADER
+    folder = os.path.join(state, "img", "ClientImages", "hv", "headers")
+    os.makedirs(folder, exist_ok=True)
+    png_rgba(os.path.join(folder, "tall-header.png"), w, h, block)
+    with open(os.path.join(state, "launcher.json"), "w") as f:
+        json.dump({"banners": [], "messages": [], "links": [],
+                   "headers": {"zz": "/ClientImages/hv/headers/tall-header.png"}}, f)
+    shots = os.environ.get("SHOTS")
+    before = set_style(game, 1)
+    s = Session(os.path.join(game, "mezeporta-bin"))
+    try:
+        s.wait("return !!document.querySelector('#username_input')", "the login form", 90)
+        p = s.wait("const p = (() => {%s})(); return p.header && p.header[3] - p.header[1] > 0 ? p : null;" % HEADER_PARTS,
+                   "the tall header", 30)
+        if shots:
+            screenshot(s, shots, "header-tall-login.png")
+        size = (round(p["header"][2] - p["header"][0]), round(p["header"][3] - p["header"][1]))
+        if size != (w, h):
+            fail("login page: header shown %dx%d, expected its own size %dx%d" % (size + (w, h)))
+        if not (p["remember"][3] <= p["log"][1] and p["log"][3] - p["log"][1] >= 40 and p["log"][3] <= p["settings"][1]):
+            fail("login page: Remember Me %r, log box %r, Configure Settings %r" % (p["remember"], p["log"], p["settings"]))
+        ok("login page: header %dx%d, log box %d px above Configure Settings" % (size + (round(p["log"][3] - p["log"][1]),)))
+        check_footer(s, "classic login page", False)
+        to_character_page(s)
+        p = s.wait("const p = (() => {%s})(); return p.start && p.header && p.header[3] - p.header[1] < %d ? p : null;"
+                   % (HEADER_PARTS, h), "the character page with the header in its slot", 30)
+        if shots:
+            screenshot(s, shots, "header-tall-character.png")
+        size = (round(p["header"][2] - p["header"][0]), round(p["header"][3] - p["header"][1]))
+        if size != (w, 109):
+            fail("character page: header %dx%d, expected %dx109" % (size + (w,)))
+        if p["start"][3] > p["settings"][1]:
+            fail("character page: START GAME %r runs into Configure Settings %r" % (p["start"], p["settings"]))
+        ok("character page: header scaled into 525x109, START GAME above Configure Settings")
+        check_footer(s, "classic character page", True)
+        disconnect(s, "classic")
+    finally:
+        s.close()
+    set_style(game, 3)
+    s = Session(os.path.join(game, "mezeporta-bin"))
+    try:
+        s.wait("return !!document.querySelector('#username_input')", "the login form (PS4)", 90)
+        time.sleep(2)
+        check_footer(s, "PS4 login page", False)
+        to_character_page(s)
+        if shots:
+            screenshot(s, shots, "header-ps4-character.png")
+        check_footer(s, "PS4 character page", True)
+        disconnect(s, "PS4")
+    finally:
+        s.close()
+        set_style(game, before)
+        os.remove(os.path.join(state, "launcher.json"))
+
+
 def main():
     scenario, game, state = sys.argv[1:4]
     if scenario == "events":
@@ -1514,7 +1732,7 @@ def main():
         return scenario_events(os.path.abspath(game), os.path.abspath(state), shots)
     {"patch": scenario_patch, "proton": scenario_proton, "cancel": scenario_cancel,
      "report": scenario_report, "ping": scenario_ping, "update": scenario_update,
-     "lang": scenario_lang, "servers": scenario_servers}[scenario](os.path.abspath(game), os.path.abspath(state))
+     "lang": scenario_lang, "servers": scenario_servers, "header": scenario_header}[scenario](os.path.abspath(game), os.path.abspath(state))
 
 
 if __name__ == "__main__":

@@ -14,8 +14,8 @@
 #           (TAURI_PRIVATE_KEY_PATH / HV_KEY_PASSWORD_FILE, as build-release.sh),
 #           since NEW_BIN only accepts that key.
 # Env: NEXT_VERSION  NEXT_BIN's version (default 1.5.4-hv7);
-#      NEW_VERSION   NEW_BIN's version: if set, the header must show it;
-#      SCENARIOS     default "patch events proton cancel report ping lang servers update" (e.g. "update" for an old NEW_BIN);
+#      NEW_VERSION   NEW_BIN's version: if set, the launcher must show it;
+#      SCENARIOS     default "patch events proton cancel report ping lang servers header update" (e.g. "update" for an old NEW_BIN);
 #      SHOTS         folder for screenshots of the character page;
 #      STYLE         launcher look: 1 classic (default), 3 PS4.
 #
@@ -82,6 +82,14 @@
 #           entry), Remove with its question, Restore defaults for
 #           Hunsterverse (not saved), the saved list after a restart
 #           (screenshots with SHOTS: servers-*.png).
+#   header: (hv12) a classic header taller than the 525 x 109 slot (made-up
+#           525 x 150 PNG in the stand-in's launcher data): its own size on the
+#           login page with the log box kept; scaled into the slot on the
+#           character page, START GAME clear of Configure Settings. Classic and
+#           PS4: the version and "<user>@<server> | Disconnect" in the footer,
+#           clear of everything there (8 event badges), none left in the
+#           header; Disconnect (a real click) goes back to the login page
+#           (screenshots with SHOTS: header-*.png).
 #   update: a tampered download is refused with the file unchanged; the
 #           signed one replaces the binary and the launcher restarts into it
 #           in place (same PID); with NEW_VERSION hv8 or later, the new
@@ -94,7 +102,7 @@ NEW_BIN="$(realpath "$1")"
 NEXT_BIN="$(realpath "$2")"
 KEY="${TAURI_PRIVATE_KEY_PATH:-$HOME/.secrets/mezeporta-updater.key}"
 KEY_PASSWORD_FILE="${HV_KEY_PASSWORD_FILE:-$HOME/.secrets/mezeporta-updater.key.password}"
-NEXT_VERSION="${NEXT_VERSION:-1.5.4-hv7}" SCENARIOS="${SCENARIOS:-patch events proton cancel report ping lang servers update}"
+NEXT_VERSION="${NEXT_VERSION:-1.5.4-hv7}" SCENARIOS="${SCENARIOS:-patch events proton cancel report ping lang servers header update}"
 export NEXT_VERSION
 [[ -z "${SHOTS:-}" ]] || { mkdir -p "$SHOTS"; export SHOTS="$(realpath "$SHOTS")"; }
 GP=${GP:-18480} AP=${AP:-18481} RP=${RP:-18482} DISPLAY_NUM=${DISPLAY_NUM:-97}
@@ -255,6 +263,12 @@ fi
 if [[ " $SCENARIOS " == *" servers "* ]]; then
 echo "== server list: add, edit, remove (hv11)"
 python3 -I "$HERE/e2e/drive.py" servers "$GAME" "$STATE" || { tail -n 40 "$WORK/driver.out" >&2; exit 1; }
+fi
+
+if [[ " $SCENARIOS " == *" header "* ]]; then
+echo "== tall classic header, version and Disconnect in the footer (hv12)"
+cp "$HERE/e2e/events-current.json" "$HERE/e2e/festa.json" "$STATE/"  # a full footer: 8 event badges
+python3 -I "$HERE/e2e/drive.py" header "$GAME" "$STATE" || { tail -n 40 "$WORK/driver.out" >&2; exit 1; }
 fi
 
 if [[ " $SCENARIOS " == *" update "* ]]; then

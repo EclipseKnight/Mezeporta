@@ -349,6 +349,55 @@ h2 {
     flex: 0 0 auto;
 }
 
+/* Hunsterverse (hv12): after the Patch button, a small block with, on the
+   character page, "<user>@<server> | Disconnect" over the launcher version
+   (both were in the header beside the logo). Two short lines, so it fits
+   beside the event badges at the bar's right end. */
+.classic-footer-meta {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    line-height: 15px;
+}
+
+.classic-footer-version {
+    font-size: 11px;
+    color: #8c8c8c;
+}
+
+.classic-footer-account {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    font-size: 12px;
+    color: #c8c8c8;
+}
+
+.classic-footer-account-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.classic-footer-disconnect {
+    flex: 0 0 auto;
+    cursor: pointer;
+    color: #e6d3a3;
+}
+
+.classic-footer-disconnect:hover {
+    color: #ffffff;
+    text-decoration: underline;
+}
+
 .classic-footer-brand-settings {
     left: 12px;
     width: auto;

@@ -901,6 +901,37 @@ already repairs the entry by name, so a re-run rewrites the old IP entry's
 first: hv10 launchers lose the patch choice with the name);
 `INSTALLER.md` step 4 says the host name.
 
+## Classic header taller than its slot (hv12, `src/hvHeader.js`)
+
+The classic look shows the server's header (`headers.zz` in `Mezeporta.json`)
+as a plain image at its own size, above the login form, in a 525 x 109 slot
+(the art brief). Up to hv11 a taller file pushes everything below it down: on
+the character page START GAME runs into Configure Settings from about 123 px,
+and the "release ver." label (fixed at 350 px from the left) lies under a logo
+centred above the form from about 119 px. So with hv11 the biggest centred
+logo is 118 px high (checked 2026-12-14 with the real launcher, live launcher
+data, 109-170 px files).
+
+From hv12 a header taller than 109 px is shown at its own size (at most 170
+px) on the login and patch pages, where the log box below the form gives way
+(about 58 px left at 150 px, 3 lines); on the character page it is scaled
+into the 525 x 109 slot (`object-fit: contain`, its width kept, so nothing
+there moves). Files of 109 px or less look as before. The PS4 look keeps
+its own 373 x 134 logo box (`ps4.headers.zz` can name a file made for that
+box).
+
+The header holds only the logo (owner, 2026-12-14: the version and Disconnect
+beside it made it look bad). The version ("release ver. 1.5.4-hvN") and, on
+the character page, "`<user>@<server>` | Disconnect" are in the bottom bar:
+classic, a small two-line block after the Patch button (the account line over
+the version); PS4, the account line after "Online Players" (first row) and
+the version at the second row's left end, before Configure Settings. The
+bar's right end holds the event badges (7 on live that day; on PS4 they reach
+down into the second row, so with a pre-release Patch label there is no room
+for the version after it). The group with the account line stops before the
+badges (`footerBadgeReserve` in `src/hvHeader.js`) and a long account name
+ends in an ellipsis; Disconnect stays whole and clickable.
+
 ## Check connection (hv10, `hv_ping.rs`)
 
 Owner's request (2026-11-30): players want to test their ping to the
@@ -1110,6 +1141,20 @@ launcher updates; launchers already updated stay on it until a newer release.
   (the right entry), and removed after the question (No keeps it). After a
   restart the list loads, with an entry saved without `serverMode`.
   Screenshots with `SHOTS` (`servers-{classic,ps4}-*.png`).
+- hv12 header, `node --test`: `src/hvHeader.js` (a file that fits the slot
+  keeps its size, a taller one its own size on the login page up to 170 px and
+  the slot on the character page, width kept; the room kept for the footer's
+  event badges).
+- `test-e2e.sh` scenario `header` (hv12): the stand-in's launcher data names a
+  made-up 525 x 150 header (an opaque block where a centred logo would be):
+  login page at 525 x 150 with the log box (40 px or more) between Remember
+  Me and Configure Settings; character page at 525 x 109 with START GAME
+  above Configure Settings. Classic and PS4, login and character page (with
+  the 8 event badges of `e2e/events-current.json`): the version and the
+  account line inside the bottom bar, clear of each other and of everything
+  there, none of it left in the header; Disconnect whole and not covered, and
+  a real click on it goes back to the login page. Screenshots with `SHOTS`
+  (`header-*.png`).
 - `test-e2e.sh` scenario `report` (hv6), after `proton` and `cancel` started
   the game: `game.log` has the stand-in Proton's start and exit code 0;
   Settings, Advanced, Save report writes the report (system, settings, the

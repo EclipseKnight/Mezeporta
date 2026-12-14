@@ -94,6 +94,15 @@ import { playHover, playConfirm, playStart, playSelect, bindSfx } from "../sfx";
 // status text, and the header shows the launcher's own version (vite.config.js).
 import HunsterversePatchButton from "../components/HunsterversePatchButton.vue";
 const hvAppVersion = __HV_APP_VERSION__;
+// hv12: a header taller than the 525 x 109 slot (src/hvHeader.js). The header
+// holds only the logo: the version and "<user>@<server> | Disconnect" are in
+// the footer, after the Patch button.
+import { classicHeaderStyle, footerBadgeReserve } from "../hvHeader.js";
+const headerNatural = ref(null);
+watch(launcherHeaderUrl, () => (headerNatural.value = null));
+function onHeaderLoad(e) {
+  headerNatural.value = { width: e.target.naturalWidth, height: e.target.naturalHeight };
+}
 
 const launcherRoot = ref(null);
 const settingsBtn = ref(null);
@@ -467,6 +476,16 @@ const activeEventBadges = computed(() =>
     formatPanelNumber,
   })
 );
+
+// hv12: the footer's left group (from left 47px up to the account line) ends
+// before the event badges (.classic-footer-panels: right 24px, 42px badges 4px
+// apart); the account name gives way (ellipsis) when there are many.
+const footerBrandStyle = computed(() => {
+  if (storeMut.page !== CHARACTERS_PAGE) return null;
+  const count = canShowServerInfo.value ? activeEventBadges.value.length : 0;
+  const reserve = Math.max(footerBadgeReserve(count, { badgeWidth: 42, gap: 4, edge: 24, space: 16 }), 24);
+  return { maxWidth: `calc(100% - ${47 + reserve}px)` };
+});
 
 const activeEventInfo = computed(
   () =>
@@ -1884,21 +1903,14 @@ watch(
     >
       <div class="flex flex-col items-center mb-2 mt-5">
         <div class="self-start">
-          <img draggable="false" :key="launcherHeaderUrl" :src="launcherHeaderUrl" @error="e => (e.target.src = fallbackLauncherHeader)"/>
-          <div class="absolute">
-            <div class="relative bottom-[45px] left-[350px] text-[#dcdcdc]">
-              release ver. {{ hvAppVersion }}
-            </div>
-          </div>
-          <div
-            v-if="storeMut.page === CHARACTERS_PAGE"
-            class="relative h-0 text-right bottom-4 right-0 text-sm"
-          >
-            {{ storeMut.username }}@{{ store.currentEndpoint.name }}|
-            <span class="cursor-pointer" @mouseenter="playHover()" @click="onNameserverClick"
-              >Disconnect</span
-            >
-          </div>
+          <img
+            draggable="false"
+            :key="launcherHeaderUrl"
+            :src="launcherHeaderUrl"
+            :style="classicHeaderStyle(headerNatural, storeMut.page === CHARACTERS_PAGE)"
+            @load="onHeaderLoad"
+            @error="e => (e.target.src = fallbackLauncherHeader)"
+          />
         </div>
         <div
           class="ml-3 h-[50px] w-full grow flex flex-col items-center overflow-visible relative"
@@ -2172,7 +2184,7 @@ watch(
     <div
       class="bg-[#00000080] h-[39px] col-span-2 relative z-[90] flex gap-3 px-[30px] items-center overflow-visible flex-shrink-0"
     >
-      <div class="classic-footer-brand" :class="{ 'classic-footer-brand-settings': storeMut.page === SETTINGS_PAGE }">
+      <div class="classic-footer-brand" :class="{ 'classic-footer-brand-settings': storeMut.page === SETTINGS_PAGE }" :style="footerBrandStyle">
         <button
           v-if="storeMut.page === SETTINGS_PAGE"
           type="button"
@@ -2196,6 +2208,18 @@ watch(
           </div>
         </transition>
         <HunsterversePatchButton v-if="storeMut.page !== SETTINGS_PAGE" variant="classic" />
+        <div v-if="storeMut.page !== SETTINGS_PAGE" class="classic-footer-meta">
+          <div v-if="storeMut.page === CHARACTERS_PAGE" class="classic-footer-account hv-footer-account">
+            <span class="classic-footer-account-name hv-footer-account-name" :title="`${storeMut.username}@${store.currentEndpoint.name}`"
+              >{{ storeMut.username }}@{{ store.currentEndpoint.name }}</span
+            >
+            <span>|</span>
+            <span class="classic-footer-disconnect hv-footer-disconnect" @mouseenter="playHover()" @click="onNameserverClick"
+              >Disconnect</span
+            >
+          </div>
+          <div class="classic-footer-version hv-footer-version">release ver. {{ hvAppVersion }}</div>
+        </div>
       </div>
       <div class="grow"></div>
       <div v-if="canShowServerInfo && storeMut.page !== SETTINGS_PAGE" class="classic-footer-panels relative flex items-center gap-1">
